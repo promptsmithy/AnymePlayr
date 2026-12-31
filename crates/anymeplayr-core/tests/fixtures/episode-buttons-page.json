@@ -1,0 +1,526 @@
+{
+ "url": "https://watch.example/watch/one-piece-21-episode-1",
+ "title": "ONE PIECE Episode 1 English Sub/Dub - Example",
+ "links": [
+  {
+   "href": "https://watch.example/watch/one-piece-21-episode-1#",
+   "rel": "noopener noreferrer",
+   "label": "Donate"
+  }
+ ],
+ "items": [
+  {
+   "index": 7,
+   "group": 5,
+   "label": "W2G",
+   "class": "flex rounded-md px-4",
+   "current": false
+  },
+  {
+   "index": 8,
+   "group": 5,
+   "label": "Enter theatre mode",
+   "class": "hidden sm:flex px-3",
+   "current": false
+  },
+  {
+   "index": 9,
+   "group": 5,
+   "label": "Player shortcuts",
+   "class": "hidden sm:flex px-3",
+   "current": false
+  },
+  {
+   "index": 10,
+   "group": 5,
+   "label": "Add to watchlist",
+   "class": "flex hidden lg:block",
+   "current": false
+  },
+  {
+   "index": 12,
+   "group": 7,
+   "label": "Report an issue",
+   "class": "x",
+   "current": false
+  },
+  {
+   "index": 13,
+   "group": 7,
+   "label": "Download episode",
+   "class": "x",
+   "current": false
+  },
+  {
+   "index": 14,
+   "group": 7,
+   "label": "Copy link at current timestamp",
+   "class": "x",
+   "current": false
+  },
+  {
+   "index": 15,
+   "group": 8,
+   "label": "Sub",
+   "class": "rounded-md bg-primary text-primary-foreground",
+   "current": false
+  },
+  {
+   "index": 16,
+   "group": 8,
+   "label": "Dub",
+   "class": "rounded-md text-muted-foreground hover:bg-white/5",
+   "current": false
+  },
+  {
+   "index": 17,
+   "group": 9,
+   "label": "NOVA",
+   "class": "truncate rounded-md bg-primary text-primary-foreground",
+   "current": false
+  },
+  {
+   "index": 18,
+   "group": 9,
+   "label": "SKY",
+   "class": "truncate rounded-md bg-white/5 text-white/70 hover:bg-white/10 hover:text-white",
+   "current": false
+  },
+  {
+   "index": 19,
+   "group": 9,
+   "label": "LUNA",
+   "class": "truncate rounded-md bg-white/5 text-white/70 hover:bg-white/10 hover:text-white",
+   "current": false
+  },
+  {
+   "index": 20,
+   "group": 9,
+   "label": "Vega",
+   "class": "truncate rounded-md bg-white/5 text-white/70 hover:bg-white/10 hover:text-white",
+   "current": false
+  },
+  {
+   "index": 21,
+   "group": 9,
+   "label": "Lyra",
+   "class": "truncate rounded-md bg-white/5 text-white/70 hover:bg-white/10 hover:text-white",
+   "current": false
+  },
+  {
+   "index": 22,
+   "group": 9,
+   "label": "Mira",
+   "class": "truncate rounded-md bg-white/5 text-white/70 hover:bg-white/10 hover:text-white",
+   "current": false
+  },
+  {
+   "index": 23,
+   "group": 9,
+   "label": "Juno",
+   "class": "truncate rounded-md bg-white/5 text-white/70 hover:bg-white/10 hover:text-white",
+   "current": false
+  },
+  {
+   "index": 24,
+   "group": 9,
+   "label": "Rhea",
+   "class": "truncate rounded-md bg-white/5 text-white/70 hover:bg-white/10 hover:text-white",
+   "current": false
+  },
+  {
+   "index": 26,
+   "group": 11,
+   "label": "Select",
+   "class": "flex",
+   "current": false
+  },
+  {
+   "index": 27,
+   "group": 11,
+   "label": "Hide episode images and descriptions",
+   "class": "f",
+   "current": false
+  },
+  {
+   "index": 28,
+   "group": 11,
+   "label": "Toggle episode view",
+   "class": "f",
+   "current": false
+  },
+  {
+   "index": 30,
+   "group": 12,
+   "label": "1. I`m Luffy! The Man Who`s Gonna Be King of the Pirates! When Alvida's pirates attack...",
+   "class": "group relative my-[4px] flex h-20 scale-[0.99] ring-1",
+   "current": true,
+   "line": "1. I`m Luffy! The Man Who`s Gonna Be King of the Pirates!"
+  },
+  {
+   "index": 31,
+   "group": 12,
+   "label": "2. Episode title 2",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "2. Episode title 2"
+  },
+  {
+   "index": 32,
+   "group": 12,
+   "label": "3. Episode title 3",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "3. Episode title 3"
+  },
+  {
+   "index": 33,
+   "group": 12,
+   "label": "4. Episode title 4",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "4. Episode title 4"
+  },
+  {
+   "index": 34,
+   "group": 12,
+   "label": "5. Episode title 5",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "5. Episode title 5"
+  },
+  {
+   "index": 35,
+   "group": 12,
+   "label": "6. Episode title 6",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "6. Episode title 6"
+  },
+  {
+   "index": 36,
+   "group": 12,
+   "label": "7. Episode title 7",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "7. Episode title 7"
+  },
+  {
+   "index": 37,
+   "group": 12,
+   "label": "8. Episode title 8",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "8. Episode title 8"
+  },
+  {
+   "index": 38,
+   "group": 12,
+   "label": "9. Episode title 9",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "9. Episode title 9"
+  },
+  {
+   "index": 39,
+   "group": 12,
+   "label": "10. Episode title 10",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "10. Episode title 10"
+  },
+  {
+   "index": 40,
+   "group": 12,
+   "label": "11. Episode title 11",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "11. Episode title 11"
+  },
+  {
+   "index": 41,
+   "group": 12,
+   "label": "12. Episode title 12",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "12. Episode title 12"
+  },
+  {
+   "index": 42,
+   "group": 12,
+   "label": "13. Episode title 13",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "13. Episode title 13"
+  },
+  {
+   "index": 43,
+   "group": 12,
+   "label": "14. Episode title 14",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "14. Episode title 14"
+  },
+  {
+   "index": 44,
+   "group": 12,
+   "label": "15. Episode title 15",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "15. Episode title 15"
+  },
+  {
+   "index": 45,
+   "group": 12,
+   "label": "16. Episode title 16",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "16. Episode title 16"
+  },
+  {
+   "index": 46,
+   "group": 12,
+   "label": "17. Episode title 17",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "17. Episode title 17"
+  },
+  {
+   "index": 47,
+   "group": 12,
+   "label": "18. Episode title 18",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "18. Episode title 18"
+  },
+  {
+   "index": 48,
+   "group": 12,
+   "label": "19. Episode title 19",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "19. Episode title 19"
+  },
+  {
+   "index": 49,
+   "group": 12,
+   "label": "20. Episode title 20",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "20. Episode title 20"
+  },
+  {
+   "index": 50,
+   "group": 12,
+   "label": "21. Episode title 21",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "21. Episode title 21"
+  },
+  {
+   "index": 51,
+   "group": 12,
+   "label": "22. Episode title 22",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "22. Episode title 22"
+  },
+  {
+   "index": 52,
+   "group": 12,
+   "label": "23. Episode title 23",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "23. Episode title 23"
+  },
+  {
+   "index": 53,
+   "group": 12,
+   "label": "24. Episode title 24",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "24. Episode title 24"
+  },
+  {
+   "index": 54,
+   "group": 12,
+   "label": "25. Episode title 25",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "25. Episode title 25"
+  },
+  {
+   "index": 55,
+   "group": 12,
+   "label": "26. Episode title 26",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "26. Episode title 26"
+  },
+  {
+   "index": 56,
+   "group": 12,
+   "label": "27. Episode title 27",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "27. Episode title 27"
+  },
+  {
+   "index": 57,
+   "group": 12,
+   "label": "28. Episode title 28",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "28. Episode title 28"
+  },
+  {
+   "index": 58,
+   "group": 12,
+   "label": "29. Episode title 29",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "29. Episode title 29"
+  },
+  {
+   "index": 59,
+   "group": 12,
+   "label": "30. Episode title 30",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "30. Episode title 30"
+  },
+  {
+   "index": 60,
+   "group": 12,
+   "label": "31. Episode title 31",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "31. Episode title 31"
+  },
+  {
+   "index": 61,
+   "group": 12,
+   "label": "32. Episode title 32",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "32. Episode title 32"
+  },
+  {
+   "index": 62,
+   "group": 12,
+   "label": "33. Episode title 33",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "33. Episode title 33"
+  },
+  {
+   "index": 63,
+   "group": 12,
+   "label": "34. Episode title 34",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "34. Episode title 34"
+  },
+  {
+   "index": 64,
+   "group": 12,
+   "label": "35. Episode title 35",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "35. Episode title 35"
+  },
+  {
+   "index": 65,
+   "group": 12,
+   "label": "36. Episode title 36",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "36. Episode title 36"
+  },
+  {
+   "index": 66,
+   "group": 12,
+   "label": "37. Episode title 37",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "37. Episode title 37"
+  },
+  {
+   "index": 67,
+   "group": 12,
+   "label": "38. Episode title 38",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "38. Episode title 38"
+  },
+  {
+   "index": 68,
+   "group": 12,
+   "label": "39. Episode title 39",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "39. Episode title 39"
+  },
+  {
+   "index": 69,
+   "group": 12,
+   "label": "40. Episode title 40",
+   "class": "group relative my-[4px] flex h-20",
+   "current": false,
+   "line": "40. Episode title 40"
+  },
+  {
+   "index": 72,
+   "group": 15,
+   "label": "1",
+   "class": "no-scale",
+   "current": false
+  },
+  {
+   "index": 73,
+   "group": 15,
+   "label": "",
+   "class": "no-scale",
+   "current": false
+  },
+  {
+   "index": 74,
+   "group": 15,
+   "label": "reply",
+   "class": "no-scale font-medium",
+   "current": false
+  },
+  {
+   "index": 75,
+   "group": 16,
+   "label": "@htg_Fortnitelover67",
+   "class": "no-scale cursor-pointer font-bold",
+   "current": false
+  },
+  {
+   "index": 79,
+   "group": 16,
+   "label": "2 replies",
+   "class": "no-scale flex items-center",
+   "current": false
+  }
+ ],
+ "groups": [
+  "",
+  "",
+  "",
+  "",
+  "Open search",
+  "ONE PIECE Episode 1",
+  "",
+  "When Alvida's pirates attack",
+  "",
+  "Sub Dub",
+  "",
+  "",
+  "",
+  "",
+  "",
+  "NOTHING WORKS"
+ ]
+}

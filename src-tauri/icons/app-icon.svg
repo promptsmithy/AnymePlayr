@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- The letters A and P sharing one line, with a play button cut out of the P.
+       Full-bleed background: iOS rounds the corners itself. Source for `cargo tauri icon`. -->
+  <rect width="1024" height="1024" fill="#000" />
+  <path d="M512 256H622A158 158 0 0 1 622 572H512Z" fill="#fff" />
+  <path d="M232 776L512 256L512 776M512 256H622A158 158 0 0 1 622 572H346" fill="none" stroke="#fff" stroke-width="92" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M587 348L715 414L587 480Z" fill="#000" stroke="#000" stroke-width="34" stroke-linejoin="round" />
+</svg>

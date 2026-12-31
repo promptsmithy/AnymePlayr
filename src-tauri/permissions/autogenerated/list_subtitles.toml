@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-subtitles"
+description = "Enables the list_subtitles command without any pre-configured scope."
+commands.allow = ["list_subtitles"]
+
+[[permission]]
+identifier = "deny-list-subtitles"
+description = "Denies the list_subtitles command without any pre-configured scope."
+commands.deny = ["list_subtitles"]

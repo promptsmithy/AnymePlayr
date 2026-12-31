@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hold-site-media"
+description = "Enables the hold_site_media command without any pre-configured scope."
+commands.allow = ["hold_site_media"]
+
+[[permission]]
+identifier = "deny-hold-site-media"
+description = "Denies the hold_site_media command without any pre-configured scope."
+commands.deny = ["hold_site_media"]

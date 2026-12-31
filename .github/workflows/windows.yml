@@ -1,0 +1,105 @@
+# Builds the Windows installer and tries AnymePlayr on a real Windows. It publishes
+# nothing: the installer is kept with the run ("Artifacts").
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows]
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  AWS_LC_SYS_PREBUILT_NASM: 1
+  CARGO_TERM_COLOR: never
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: ui/package-lock.json }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: installer-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: installer-${{ hashFiles('Cargo.lock') }}-
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: npm ci --prefix ui
+      - run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+      # The app as one file, for use without the installer. Tried first, while
+      # nothing is installed yet.
+      - name: Start the single exe
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory single | Out-Null
+          $exe = "$pwd\single\AnymePlayr_${version}_x64.exe"
+          Copy-Item target/release/anymeplayr.exe $exe
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 15
+          if ($app.HasExited) { throw "AnymePlayr ended by itself: $($app.ExitCode)" }
+          "Single exe: $((Get-Item $exe).Length) bytes"
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $i.Save("$pwd\single.png")
+          Stop-Process $app.Id
+      - name: Install it and start it
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem target/release/bundle/nsis/*-setup.exe)[0]
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\AnymePlayr" -Filter anymeplayr.exe -Recurse | Select-Object -First 1
+          $app = Start-Process $exe.FullName -PassThru
+          Start-Sleep 15
+          if ($app.HasExited) { throw "AnymePlayr ended by itself: $($app.ExitCode)" }
+          "Installed: $($exe.Length) bytes, setup: $($setup.Length) bytes"
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $i.Save("$pwd\installed.png")
+          Stop-Process $app.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: |
+            single/*.exe
+            single.png
+            target/release/bundle/nsis/*-setup.exe
+            installed.png
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: ui/package-lock.json }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: test-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: test-${{ hashFiles('Cargo.lock') }}-
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: npm ci --prefix ui
+      - run: npx --yes @tauri-apps/cli@2 build --debug --no-bundle
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: test-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+      - run: node scripts/windows-test.mjs target/debug/anymeplayr.exe out
+      - run: cargo test --workspace
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test, path: out }

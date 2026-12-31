@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/remote-schema.json",
+  "identifier": "site",
+  "description": "The untrusted website. It may ONLY report streams and ask to play one the user clicked (request_play, approved 2026-12-20). Do not add permissions here without explicit approval (see CLAUDE.md).",
+  "webviews": [
+    "site"
+  ],
+  "remote": {
+    "urls": [
+      "https://*/*",
+      "http://*/*"
+    ]
+  },
+  "permissions": [
+    "allow-report-stream",
+    "allow-request-play"
+  ]
+}

@@ -1,0 +1,15 @@
+[package]
+name = "anymeplayr-adblock"
+description = "AnymePlayr's ad blocker: filter lists (EasyList, uBlock…) turned into WebKit content rule lists, or checked per request."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+adblock = { version = "0.13", default-features = false, features = ["content-blocking", "embedded-domain-resolver", "full-regex-handling"] }
+serde_json = { workspace = true }
+url = { workspace = true }
+
+# Windows keeps the lists in memory and asks them from several threads.
+[target.'cfg(not(windows))'.dependencies]
+adblock = { version = "0.13", default-features = false, features = ["single-thread"] }

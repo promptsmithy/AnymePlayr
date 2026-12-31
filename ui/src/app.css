@@ -1,0 +1,167 @@
+/* Theme tokens. Everything visual reads from these so themes can be
+   swapped from config later (FEATURES.md → Customization). */
+:root {
+  --topbar-height: 52px; /* must match TOPBAR_HEIGHT in src-tauri/src/views.rs */
+  /* The top bar plus the iPhone's status bar / notch (0 elsewhere). The
+     shell reports where it ends with `set_site_top`. */
+  /* Room for the notch, status bar and home indicator (0 elsewhere). */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --topbar-total: calc(var(--topbar-height) + var(--safe-top));
+  --bg: #0f1014;
+  --surface: #1a1c22;
+  --surface-2: #24272f;
+  --text: #e8e9ed;
+  --text-dim: #9a9dab;
+  --accent: #ff7a59;
+  --radius: 10px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  /* Liquid glass (macOS / iOS): translucent fill, blur of what's behind,
+     a light top edge and a soft shadow. */
+  /* The four knobs come from PlayerConfig.glass (Settings → Appearance). */
+  --glass-alpha: 0.1;
+  --glass-tint-alpha: 0.14;
+  --glass-blur-px: 16px;
+  --glass-border-alpha: 0.16;
+  --glass-fill: linear-gradient(180deg, rgba(255, 255, 255, var(--glass-alpha)),
+    rgba(255, 255, 255, calc(var(--glass-alpha) * 0.2)));
+  --glass-fill-hover: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-alpha) + 0.08)),
+    rgba(255, 255, 255, calc(var(--glass-alpha) * 0.2 + 0.04)));
+  --glass-tint: rgba(20, 20, 24, var(--glass-tint-alpha));
+  --glass-border: rgba(255, 255, 255, var(--glass-border-alpha));
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-border-alpha) * 2)),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04), 0 8px 24px rgba(0, 0, 0, 0.18);
+  --glass-blur: blur(var(--glass-blur-px)) saturate(170%);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: #e9e9ee;
+    --text: #17181c;
+    --text-dim: #5f6270;
+    /* On light backgrounds the glass needs more white to show. */
+    --glass-fill: linear-gradient(180deg, rgba(255, 255, 255, calc(0.4 + var(--glass-alpha) * 4)),
+      rgba(255, 255, 255, calc(0.25 + var(--glass-alpha) * 3)));
+    --glass-fill-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.75));
+    --glass-border: rgba(0, 0, 0, calc(var(--glass-border-alpha) * 0.5));
+    --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 24px rgba(0, 0, 0, 0.12);
+    color-scheme: light;
+  }
+}
+
+/* An iPhone held sideways: iOS may still report the upright margins, so the
+   notch's height goes to both sides and the top needs none. */
+@media (orientation: landscape) {
+  :root.phone {
+    --safe-top: 0px;
+    --safe-left: max(env(safe-area-inset-left, 0px), env(safe-area-inset-top, 0px));
+    --safe-right: max(env(safe-area-inset-right, 0px), env(safe-area-inset-top, 0px));
+    --safe-bottom: min(env(safe-area-inset-bottom, 0px), 21px);
+  }
+}
+
+* { box-sizing: border-box; }
+
+/* A liquid-glass surface. Dark glass (`.glass.dark`) is used over video. */
+.glass {
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.glass.dark {
+  /* Over video: always the dark formula, whatever the system theme. */
+  background: linear-gradient(180deg, rgba(255, 255, 255, var(--glass-alpha)),
+      rgba(255, 255, 255, calc(var(--glass-alpha) * 0.2))), var(--glass-tint);
+  border-color: rgba(255, 255, 255, var(--glass-border-alpha));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-border-alpha) * 1.8)), 0 8px 24px rgba(0, 0, 0, 0.2);
+  color: #fff;
+  /* Text stays readable on bright frames without a heavy tint. */
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+/* Liquid glass turned off: plain, solid surfaces. */
+:root.no-glass {
+  --glass-fill: var(--surface-2);
+  --glass-fill-hover: color-mix(in srgb, var(--surface-2) 85%, var(--text));
+  --glass-border: color-mix(in srgb, var(--text) 10%, transparent);
+  --glass-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  --glass-blur: none;
+}
+:root.no-glass .glass.dark {
+  background: #24272f;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  text-shadow: none;
+}
+
+html, body {
+  /* iOS enlarges text by itself when the phone is turned. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#app { height: 100%; display: flex; flex-direction: column; }
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+/* iOS zooms the page when a text field under 16px gets focus. */
+@supports (-webkit-touch-callout: none) {
+  input, select, textarea { font-size: 16px !important; }
+}
+
+/* A full page of lists below the top bar (songs). */
+.page {
+  position: fixed;
+  inset: var(--topbar-total) 0 0 0;
+  overflow: auto;
+  padding: 20px max(16px, calc(50vw - 360px), var(--safe-right))
+    calc(90px + var(--safe-bottom)) max(16px, calc(50vw - 360px), var(--safe-left));
+  background: var(--bg);
+}
+.page header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.page .heading { min-width: 0; }
+.page h1 { margin: 0; font-size: 28px; font-weight: 700; overflow-wrap: anywhere; }
+.page h2 { margin: 26px 0 8px; font-size: 17px; font-weight: 600; }
+.page .total { margin: 2px 0 0; font-size: 13px; color: var(--text-dim); }
+.page .close { flex: none; padding: 7px 18px; border-radius: 999px; background: var(--surface-2); color: var(--text); font-weight: 600; }
+.page .up { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 6px -4px; padding: 6px 8px 6px 0; font-size: 15px; color: #0a84ff; }
+.page ul { list-style: none; margin: 18px 0 0; padding: 0 0 0 14px; border-radius: 14px; background: var(--surface); }
+.page h2 + ul { margin-top: 0; }
+.page li { display: flex; align-items: center; min-height: 54px; padding-right: 6px; }
+.page li:not(:last-child) { border-bottom: 0.5px solid color-mix(in srgb, var(--text-dim) 30%, transparent); }
+.page .main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 6px 4px 6px 0; text-align: left; }
+.page .main:active:not(:disabled) { opacity: 0.6; }
+.page .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.page .name, .page .meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page .name { font-size: 15px; font-weight: 500; }
+.page .meta { font-size: 12.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.page .bad { color: #ff6961; }
+.page .icon { display: grid; place-items: center; flex: none; width: 42px; height: 44px; color: var(--text-dim); }
+.page .icon:disabled { opacity: 0.35; }
+.page .arrow { display: grid; margin-right: 6px; color: var(--text-dim); transform: scaleX(-1); }
+.page .empty, .page .error { margin-top: 22px; color: var(--text-dim); }
+
+/* The song bar must not hide the end of a page. */
+:root.song-bar main { padding-bottom: calc(100px + var(--safe-bottom)) !important; }

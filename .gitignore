@@ -1,0 +1,6 @@
+/target
+/.apple-team
+node_modules/
+ui/dist/
+src-tauri/gen/schemas/
+.DS_Store

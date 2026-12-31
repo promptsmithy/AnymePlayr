@@ -1,0 +1,64 @@
+[package]
+name = "anymeplayr"
+description = "Browse any site, watch its videos in your own player."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.92"
+
+[lib]
+name = "anymeplayr_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+anymeplayr-core = { workspace = true }
+anymeplayr-adblock = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+url = { workspace = true }
+log = { workspace = true }
+# `unstable` enables several webviews in one window (shell UI + site).
+tauri = { version = "2.13.1", features = ["unstable"] }
+tauri-plugin-log = "2"
+http = "1"
+bytes = "1"
+# The bundled filter list is compressed (already in the tree through reqwest).
+flate2 = "1"
+# Encrypts the synced lists (sync.rs). Both already in the tree: rustls, tauri.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+base64 = "0.23"
+tokio = { version = "1", features = ["macros", "net", "sync", "time"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "gzip"] }
+
+# Already in the tree through wry; used to lay out the two webviews natively.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
+objc2-app-kit = { version = "0.3", features = ["NSView", "NSWindow", "NSResponder"] }
+
+# Choosing the downloads folder (iOS always uses the app's own folder).
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+tauri-plugin-dialog = "2"
+
+# Content rule lists for the ad blocker (platform/webkit_rules.rs). Also in the tree through wry.
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSDate", "NSError", "NSHTTPCookie", "NSString", "NSURLRequest"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentRuleList", "WKContentRuleListStore", "WKContentWorld", "WKFrameInfo", "WKHTTPCookieStore", "WKScriptMessage", "WKScriptMessageHandler", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
+
+# The site view's requests, frames and cookies (platform/windows.rs). Both already in the tree through wry.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+# iOS: landscape lock for the player (platform/ios.rs). Both already in the tree through wry.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+# Downloads that go on in the background (platform/ios_downloads.rs).
+objc2-foundation = { version = "0.3", features = ["NSBundle", "NSDictionary", "NSOperation", "NSURL", "NSURLCache", "NSURLRequest", "NSURLResponse", "NSURLSession"] }
+# The site view on iOS is a plain wry WebView (Tauri has no child webviews there).
+wry = "0.58"

@@ -1,0 +1,13 @@
+[package]
+name = "anymeplayr-bench"
+description = "Measures how parallel downloads affect stream buffering speed (dev tool, not shipped)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anymeplayr-core = { workspace = true }
+url = { workspace = true }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

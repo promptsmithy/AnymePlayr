@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-download-choose-folder"
+description = "Enables the download_choose_folder command without any pre-configured scope."
+commands.allow = ["download_choose_folder"]
+
+[[permission]]
+identifier = "deny-download-choose-folder"
+description = "Denies the download_choose_folder command without any pre-configured scope."
+commands.deny = ["download_choose_folder"]
