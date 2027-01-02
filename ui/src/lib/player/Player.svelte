@@ -1,15 +1,16 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, untrack } from 'svelte'
   import { initialState, type PlayerBackend, type PlayerState, type StreamSource } from './backend'
   import { WebBackend } from './webBackend'
   import Icon from './Icon.svelte'
   import { actionFor, config, isIOS, isWindows, subtitleCss, UPSCALERS, type Action } from './config.svelte'
+  import { delayLabel, setSubtitleDelay, subtitleDelay } from './subtitleDelay.svelte'
   import { fullscreen, setFullscreen } from './fullscreen.svelte'
 
   /** Phones and tablets: tap shows controls, double tap seeks. */
   const isTouch = matchMedia('(hover: none) and (pointer: coarse)').matches
   import { setSleep, sleep, sleepLabel } from '../sleep.svelte'
-  import { settings, devLog, streamLabel, type DownloadItem, type OptionGroup, type Skip, type StreamInfo, type SubtitleInfo } from '../bridge'
+  import { helpLog, remoteHost, settings, devLog, streamLabel, type Place, type DownloadItem, type Filler, type OptionGroup, type Skip, type StreamInfo, type SubtitleInfo } from '../bridge'
 
   let {
     title = '',
@@ -22,6 +23,8 @@
     onOption,
     subtitleFiles = [],
     skips = [],
+    filler = null,
+    story = null,
     onTime,
     source,
     startAt = 0,
@@ -32,6 +35,8 @@
     backLabel = 'Back to site',
     download = null,
     onDownload,
+    place = null,
+    onSend,
   }: {
     /** Episode / video title shown at the top. */
     title?: string
@@ -41,7 +46,7 @@
     hasNext?: boolean
     /** The next episode's address is a guess (no link found on the page). */
     nextGuessed?: boolean
-    onEpisode: (dir: 'prev' | 'next') => void
+    onEpisode: (to: 'prev' | 'next' | 'story') => void
     /** Servers, Sub/Dub… found on the page. */
     options?: OptionGroup[]
     onOption: (index: number, label: string) => void
@@ -49,6 +54,9 @@
     subtitleFiles?: SubtitleInfo[]
     /** Where the intro and outro are, if the site says so. */
     skips?: Skip[]
+    filler?: Filler | null
+    /** The episode after the filler that's next, if the way to it is known. */
+    story?: number | null
     onTime?: (t: number, duration: number) => void
     source: StreamSource
     /** Where to start, in seconds (resuming). */
@@ -63,6 +71,10 @@
     download?: DownloadItem | null
     /** Save this video (null: best quality). Without it there's no button. */
     onDownload?: (height: number | null) => void
+    /** This episode, for a phone that wants to go on with it. */
+    place?: Omit<Place, 'position' | 'duration'> | null
+    /** iPhone: go on with it on the computer. Without it there's no button. */
+    onSend?: () => void
   } = $props()
 
   let video: HTMLVideoElement
@@ -103,6 +115,7 @@
     backend?.destroy()
     if (isWindows) settings.playerClosed().catch((e) => devLog(`player closed: ${e}`))
     clearTimeout(hideTimer)
+    stopHolding()
   })
 
   // Offer the page's subtitle files (again after each load, which clears them).
@@ -155,6 +168,29 @@
     }
   }
   // WebKit also draws its own backdrop behind each cue: clear it, so only our style shows.
+  const delayShow = $derived(subtitle || title)
+  const delay = $derived(subtitleDelay(delayShow))
+  function moveSubtitles(way: 1 | -1) {
+    setSubtitleDelay(delayShow, delay + way * config.subtitles.delayStep)
+  }
+  function delayKey(way: 1 | -1) {
+    if (!s.subtitle) return
+    moveSubtitles(way)
+    show(delay ? `Subtitles ${delayLabel(delay)}` : 'Subtitles on time')
+  }
+  /** Held down, a button keeps moving them. */
+  let holding: ReturnType<typeof setTimeout> | undefined
+  function holdDelay(way: 1 | -1) {
+    stopHolding()
+    moveSubtitles(way)
+    const again = () => {
+      moveSubtitles(way)
+      holding = setTimeout(again, 80)
+    }
+    holding = setTimeout(again, 450)
+  }
+  const stopHolding = () => clearTimeout(holding)
+  $effect(() => backend?.setSubtitleDelay(delay))
   const cueCss = $derived(
     `video::cue{${subtitleCss(config.subtitles)}}` +
       'video::-webkit-media-text-track-display-backdrop{background:transparent!important}' +
@@ -165,6 +201,16 @@
   $effect(() => backend?.setBackground(config.background.player))
   $effect(() => {
     if (isWindows) backend?.setUpscaling(config.upscale)
+  })
+  $effect(() => backend?.setUpscaleColours(config.upscaleColours))
+  // For the log. Derived: `s` changes many times a second, these rarely.
+  const problem = $derived(s.error ? `player: ${s.error}` : '')
+  const upscalingNow = $derived(s.upscaling === 'off' ? '' : `upscaling with ${config.upscale}: ${s.upscaling}`)
+  $effect(() => {
+    if (problem) helpLog.line(problem)
+  })
+  $effect(() => {
+    if (upscalingNow) helpLog.line(upscalingNow)
   })
   const upscaler = $derived(UPSCALERS.find((u) => u.id === config.upscale)?.name)
   const upscalingLabel = $derived(
@@ -201,7 +247,7 @@
     onSession('seekbackward', episodes ? null : (d) => backend?.seek(s.time - step(d)))
     onSession('seekforward', episodes ? null : (d) => backend?.seek(s.time + step(d)))
     onSession('previoustrack', hasPrev ? () => onEpisode('prev') : null)
-    onSession('nexttrack', hasNext ? () => onEpisode('next') : null)
+    onSession('nexttrack', hasNext ? () => goNext() : null)
   })
 
   // The sleep timer ran out.
@@ -295,9 +341,11 @@
     fullscreen: toggleFullscreen,
     speedDown: () => changeSpeed(-1),
     speedUp: () => changeSpeed(1),
-    nextEpisode: () => hasNext && onEpisode('next'),
+    nextEpisode: () => hasNext && goNext(),
     prevEpisode: () => hasPrev && onEpisode('prev'),
     subtitles: toggleSubtitles,
+    subtitlesEarlier: () => delayKey(-1),
+    subtitlesLater: () => delayKey(1),
     close: () => {
       if (menu !== 'none') menu = 'none'
       else if (fullscreen.on) toggleFullscreen()
@@ -305,6 +353,37 @@
     },
   }
 
+  // A phone as the remote.
+  onMount(() => {
+    if (isIOS) return
+    const unlisten = remoteHost.onCommand((c) => {
+      switch (c.do) {
+        case 'playPause': run.playPause(); break
+        case 'pause':
+          stopCountdown()
+          backend?.pause()
+          break
+        case 'seek': backend?.seek(c.to); break
+        case 'seekBy': seekBy(c.by); break
+        case 'volume':
+          if (s.muted) backend?.setMuted(false)
+          backend?.setVolume(c.to)
+          show(`Volume ${Math.round(c.to * 100)}%`)
+          break
+        case 'mute': run.mute(); break
+        case 'skip': run.skip(); break
+        case 'next': run.nextEpisode(); break
+        case 'prev': run.prevEpisode(); break
+        case 'choose': {
+          const setting = settingsForRemote().find((x) => x.id === c.setting)
+          setting?.choices.find((x) => x.id === c.choice)?.pick()
+          break
+        }
+        case 'fullscreen': run.fullscreen(); break
+      }
+    })
+    return () => void unlisten.then((f) => f())
+  })
   function onKey(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     if ((e.target as HTMLElement)?.tagName === 'INPUT' && (e.target as HTMLInputElement).type === 'text') return
@@ -333,6 +412,24 @@
     seekPreview = timeAt(e.clientX)
     if (dragging) backend?.seek(seekPreview)
   }
+  // Small pictures above the bar. Not on touch screens: the finger hides them.
+  let shot = $state.raw<HTMLCanvasElement | null>(null)
+  let shotBox = $state<HTMLDivElement>()
+  const withShots = $derived(config.thumbnails && !isIOS && Number.isFinite(s.duration) && s.duration > 60)
+  /** One every 10 seconds of video is enough. */
+  const shotAt = $derived(seekPreview === null || !withShots ? null : Math.floor(seekPreview / 10) * 10)
+  $effect(() => {
+    if (shotAt === null) {
+      shot = null
+      return
+    }
+    // The video itself comes first.
+    if (untrack(() => s.waiting)) return
+    let current = true
+    backend?.thumbnail(shotAt).then((c) => current && c && (shot = c)).catch(() => {})
+    return () => (current = false)
+  })
+  $effect(() => shotBox?.replaceChildren(...(shot ? [shot] : [])))
   function barUp() {
     dragging = false
   }
@@ -412,6 +509,14 @@
     heldFrom = null
     return true
   }
+  onMount(() => {
+    const left = () => {
+      gesture = null
+      holdEnd()
+    }
+    window.addEventListener('blur', left)
+    return () => window.removeEventListener('blur', left)
+  })
   onDestroy(() => clearTimeout(holdTimer))
   function gDown(e: PointerEvent) {
     swallowClick = false
@@ -427,6 +532,8 @@
   function gMove(e: PointerEvent) {
     const g = gesture
     if (!g) return
+    // Let go where the player couldn't see it.
+    if (e.buttons === 0) return gUp(e)
     if (heldFrom !== null) return
     const dy = g.y - e.clientY
     if (Math.hypot(dy, e.clientX - g.x) >= 12) clearTimeout(holdTimer)
@@ -495,6 +602,16 @@
     } else bump()
   }
 
+  const fillerLabel = $derived(
+    !config.episodes.fillerLabels ? '' : filler?.kind === 'filler' ? 'Filler' : filler?.kind === 'mixed' ? 'Part filler' : '',
+  )
+  /** Next is filler and there's a way past it. */
+  const canPass = $derived(filler?.next === 'filler' && story != null)
+  const passes = $derived(canPass && config.episodes.skipFiller)
+  function goNext(pass = passes) {
+    onEpisode(pass ? 'story' : 'next')
+  }
+
   // Next episode countdown when the video ends.
   let countdown = $state<number | null>(null)
   let countdownTimer: ReturnType<typeof setInterval> | undefined
@@ -513,12 +630,12 @@
         if (countdown === null) return
         if (countdown <= 1) {
           stopCountdown()
-          onEpisode('next')
+          goNext()
         } else countdown--
       }, 1000)
       if (countdown === 0) {
         stopCountdown()
-        onEpisode('next')
+        goNext()
       }
     } else if (!s.ended && countdown !== null) stopCountdown()
   })
@@ -536,6 +653,28 @@
     const now = skips.find((p) => s.time >= p.start && s.time < p.end - 1)
     return now && (now.kind === 'intro' || !hasNext || now.end < s.duration - 10) ? now : null
   })
+  /** The seek bar in pieces: the intro and the outro are their own. */
+  const videoLength = $derived(s.duration)
+  const pieces = $derived.by(() => {
+    const out: { from: number; to: number; name?: string }[] = []
+    if (!videoLength) return [{ from: 0, to: 1 }]
+    let at = 0
+    const fits = skips.every((p) => p.end <= videoLength + 5)
+    for (const p of fits ? [...skips].sort((a, b) => a.start - b.start) : []) {
+      // Nothing shorter than a second: that's only a gap on the bar.
+      const from = p.start - at > 1 ? p.start : at
+      const to = videoLength - p.end > 1 ? p.end : videoLength
+      if (to - from <= 1) continue
+      if (from > at) out.push({ from: at, to: from })
+      out.push({ from, to, name: p.kind === 'intro' ? 'Intro' : 'Outro' })
+      at = to
+    }
+    if (at < videoLength) out.push({ from: at, to: videoLength })
+    return out
+  })
+  const pieceName = (t: number) => pieces.find((p) => t >= p.from && t < p.to)?.name
+  /** How much of a piece is done at this time, in percent. */
+  const share = (p: { from: number; to: number }, t: number) => Math.min(1, Math.max(0, (t - p.from) / (p.to - p.from))) * 100
   // Once per intro: whoever goes back into it wants to see it.
   let skipped = ''
   $effect(() => {
@@ -548,6 +687,81 @@
     show('Intro skipped')
   })
   const inOutro = $derived(skips.some((p) => p.kind === 'outro' && s.time >= p.start && p.end <= s.duration + 5))
+  // A text, so that it's sent when something changed: once a second while it plays.
+  const forRemote = $derived(
+    isIOS || !config.remote
+      ? ''
+      : JSON.stringify({
+          title,
+          show: subtitle,
+          playing: s.playing,
+          time: Math.floor(s.time) || 0,
+          duration: Math.floor(s.duration) || 0,
+          volume: s.volume,
+          muted: s.muted,
+          skip: part ? `Skip ${part.kind}` : `+${config.seek.skip} s`,
+          hasNext,
+          hasPrev,
+          fullscreen: fullscreen.on,
+          settings: settingsForRemote(),
+          watch: place && { ...place, position: Math.floor(s.time) || 0, duration: Math.floor(s.duration) || 0 },
+        }),
+  )
+  /** The ⚙ menu for the phone. (JSON leaves out the functions.) */
+  function settingsForRemote() {
+    type Choice = { id: string; label: string; on: boolean; pick: () => void }
+    const list: { id: string; name: string; now: string; choices: Choice[] }[] = []
+    const add = (id: string, name: string, choices: Choice[]) =>
+      list.push({ id, name, now: choices.find((c) => c.on)?.id ?? '', choices })
+    if (s.levels.length > 1)
+      add('quality', 'Quality', [
+        { id: '-1', label: 'Auto', on: s.level === -1, pick: () => backend?.setLevel(-1) },
+        ...[...s.levels].reverse().map((l) => ({ id: String(l.index), label: l.label, on: s.level === l.index, pick: () => backend?.setLevel(l.index) })),
+      ])
+    if (s.subtitles.length)
+      add('subtitles', 'Subtitles', [
+        { id: 'off', label: 'Off', on: !s.subtitle, pick: () => pickSubtitle(null) },
+        ...s.subtitles.map((t) => ({ id: t.id, label: t.label, on: s.subtitle === t.id, pick: () => pickSubtitle(t.id) })),
+      ])
+    if (s.subtitle) {
+      const delays = Array.from({ length: 21 }, (_, i) => (i - 10) / 2)
+      if (!delays.includes(delay)) delays.push(delay)
+      add('delay', 'Subtitle delay', delays.sort((a, b) => a - b).map((d) => ({
+        id: String(d),
+        label: delayLabel(d),
+        on: d === delay,
+        pick: () => setSubtitleDelay(delayShow, d),
+      })))
+    }
+    options.forEach((g, n) =>
+      add(`option${n}`, g.label || (g.items.length > 2 ? 'Server' : 'Version'), g.items.map((it) => ({
+        id: String(it.index),
+        label: it.label,
+        on: it.current,
+        pick: () => it.current || onOption(it.index, it.label),
+      }))),
+    )
+    add('speed', 'Playback speed', config.speeds.map((r) => ({ id: String(r), label: r === 1 ? 'Normal' : `${r}×`, on: r === s.rate, pick: () => backend?.setRate(r) })))
+    if (isWindows)
+      add('upscaling', 'Upscaling', UPSCALERS.map((u) => ({ id: u.id, label: u.name, on: config.upscale === u.id, pick: () => (config.upscale = u.id) })))
+    add('sleep', 'Sleep timer', [
+      { id: 'off', label: 'Off', on: !sleep.until && !sleep.episode, pick: () => setSleep(null) },
+      ...config.sleepMinutes.map((m) => ({ id: String(m), label: `${m} minutes`, on: sleep.minutes === m, pick: () => setSleep(m) })),
+      { id: 'episode', label: 'End of this episode', on: sleep.episode, pick: () => setSleep('episode') },
+    ])
+    if (streams.length > 1)
+      add('sources', 'Source', [...streams].sort((a, b) => b.id - a.id).map((st) => ({
+        id: String(st.id),
+        label: `${st.kind.toUpperCase()} ${streamLabel(st)}`,
+        on: st.id === currentId,
+        pick: () => onPickStream(st.id),
+      })))
+    return list
+  }
+  $effect(() => {
+    if (forRemote) remoteHost.state(JSON.parse(forRemote))
+  })
+
   function skipPart(p: Skip) {
     backend?.seek(Math.min(p.end, s.duration))
   }
@@ -686,18 +900,25 @@
     >
     {#if title}
       <span class="heading" title={subtitle ? `${title} — ${subtitle}` : title}>
-        <span class="title">{title}</span>
+        <span class="title">{title}{#if fillerLabel}<span class="filler">{fillerLabel}</span>{/if}</span>
         {#if subtitle}<span class="show">{subtitle}</span>{/if}
       </span>
     {/if}
     <span class="spacer"></span>
+    {#if onSend}
+      <button class="icon round-btn glass dark" onclick={onSend} title="Continue on the computer" aria-label="Continue on the computer"><Icon name="computer" size={22} /></button>
+    {/if}
   </div>
 
   {#if countdown !== null && countdown >= 0}
     <div class="next-card glass dark">
-      <p>Next episode in <b>{countdown}</b>…</p>
+      <p>{passes ? `Episode ${story}` : 'Next episode'} in <b>{countdown}</b>…</p>
+      {#if passes}<p class="note">Skipping filler</p>{:else if filler?.next === 'filler' && config.episodes.fillerLabels}<p class="note">It's filler</p>{/if}
       <div>
-        <button class="primary" onclick={() => (stopCountdown(), onEpisode('next'))}>Play now</button>
+        <button class="primary" onclick={() => (stopCountdown(), goNext())}>Play now</button>
+        {#if canPass && (passes || config.episodes.fillerLabels)}
+          <button onclick={() => (stopCountdown(), goNext(!passes))}>{passes ? 'Watch the filler' : `Skip to ${story}`}</button>
+        {/if}
         <button onclick={() => { clearInterval(countdownTimer); countdown = -1 }}>Cancel</button>
       </div>
     </div>
@@ -710,7 +931,7 @@
       {:else if part}
         <button class="pill glass dark" onclick={run.skip} title="Skip {part.kind} (S)">Skip {part.kind}</button>
       {:else if ending}
-        <button class="pill glass dark" onclick={() => onEpisode('next')} title="Next episode (Shift+N)">Next episode <Icon name="next" size={14} /></button>
+        <button class="pill glass dark" onclick={() => goNext()} title="Next episode (Shift+N)">{passes ? `Episode ${story}` : 'Next episode'} <Icon name="next" size={14} /></button>
       {:else}
         <button class="pill glass dark" onclick={run.skip} title="Skip {config.seek.skip}s (S)">Skip {config.seek.skip}s</button>
       {/if}
@@ -730,13 +951,17 @@
       aria-valuenow={s.time}
       tabindex="-1"
     >
-      <div class="track">
-        <div class="buffered" style:width="{pct(s.bufferedEnd)}%"></div>
-        <div class="played" style:width="{pct(s.time)}%"></div>
+      <div class="tracks">
+        {#each pieces as p, n (n)}
+          <div class="track" style:flex-grow={p.to - p.from}>
+            <div class="buffered" style:width="{share(p, s.bufferedEnd)}%"></div>
+            <div class="played" style:width="{share(p, s.time)}%"></div>
+          </div>
+        {/each}
       </div>
       <div class="thumb" style:left="{pct(s.time)}%"></div>
       {#if seekPreview !== null}
-        <div class="preview" style:left="{pct(seekPreview)}%">{fmt(seekPreview)}</div>
+        <div class={['preview', { shots: shot }]} style:--at="{pct(seekPreview)}%">{#if shot}<div class="shot" bind:this={shotBox}></div>{/if}{#if pieceName(seekPreview)}{pieceName(seekPreview)} · {/if}{fmt(seekPreview)}</div>
       {/if}
     </div>
 
@@ -747,7 +972,7 @@
         {#if hasNext}
           <button
             class="icon"
-            onclick={() => onEpisode('next')}
+            onclick={() => goNext()}
             title={nextGuessed ? 'Next episode: guessed address (Shift+N)' : 'Next episode (Shift+N)'}
             aria-label="Next episode"><Icon name="next" size={20} /></button
           >
@@ -859,6 +1084,23 @@
           {#each s.subtitles as t (t.id)}
             <button class={['item', { on: s.subtitle === t.id }]} onclick={() => choose(() => pickSubtitle(t.id))}>{t.label}</button>
           {/each}
+          {#if s.subtitle}
+            <div class="delay">
+              <span>Delay</span>
+              {#each [-1, 1] as const as way (way)}
+                <button
+                  aria-label={way < 0 ? 'Subtitles earlier' : 'Subtitles later'}
+                  title={way < 0 ? 'Earlier (Z)' : 'Later (X)'}
+                  onpointerdown={() => holdDelay(way)}
+                  onpointerup={stopHolding}
+                  onpointerleave={stopHolding}
+                  onpointercancel={stopHolding}
+                  onclick={(e) => e.detail === 0 && moveSubtitles(way)}>{way < 0 ? '−' : '+'}</button
+                >
+              {/each}
+              <button class="now" disabled={!delay} title="Back to none" onclick={() => setSubtitleDelay(delayShow, 0)}>{delayLabel(delay)}</button>
+            </div>
+          {/if}
         {:else if menu === 'options'}
           {#each options as g, n (n)}
             <p class="dim group">{g.label || (g.items.length > 2 ? 'Server' : 'Version')}</p>
@@ -961,6 +1203,7 @@
       max(6px, var(--safe-left));
     background: linear-gradient(var(--p-bg), transparent);
   }
+  .filler { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); font-size: 11px; font-weight: 500; vertical-align: 1px; }
   .heading { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
   .show { font-size: 12px; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .title {
@@ -980,6 +1223,7 @@
     border-radius: 18px;
   }
   .next-card p { margin: 0 0 10px; }
+  .next-card .note { margin-top: -6px; font-size: 13px; opacity: 0.7; }
   .next-card div { display: flex; gap: 8px; }
   .next-card .primary { background: rgba(255, 255, 255, 0.28); font-weight: 600; border-radius: 999px; }
   .bottom {
@@ -1020,18 +1264,25 @@
   .seek b { position: absolute; font-size: 8.5px; font-weight: 700; top: 50%; left: 50%; transform: translate(-50%, -42%); }
 
   .bar { position: relative; height: 18px; cursor: pointer; touch-action: none; }
-  .track {
+  .tracks {
     position: absolute;
     left: 0;
     right: 0;
     top: 7px;
     height: 4px;
+    display: flex;
+    gap: 3px;
+    transition: height 0.1s, top 0.1s;
+  }
+  .track {
+    position: relative;
+    flex: 0 1 0;
+    min-width: 0;
     border-radius: 2px;
     background: rgba(255, 255, 255, 0.22);
     overflow: hidden;
-    transition: height 0.1s, top 0.1s;
   }
-  .bar:hover .track { height: 6px; top: 6px; }
+  .bar:hover .tracks { height: 6px; top: 6px; }
   .buffered, .played { position: absolute; left: 0; top: 0; bottom: 0; }
   .buffered { background: rgba(255, 255, 255, 0.35); }
   .played { background: var(--p-accent); }
@@ -1049,13 +1300,20 @@
   .preview {
     position: absolute;
     bottom: 22px;
+    left: var(--at);
     transform: translateX(-50%);
     padding: 3px 7px;
     border-radius: 4px;
+    pointer-events: none;
+    text-align: center;
     background: var(--p-bg);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
+
+  .preview.shots { left: clamp(92px, var(--at), calc(100% - 92px)); padding: 4px 4px 5px; border-radius: 10px; }
+  .shot { width: 176px; margin-bottom: 4px; }
+  .shot > :global(canvas) { display: block; width: 100%; border-radius: 7px; }
 
   .row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
   .spacer { flex: 1; }
@@ -1169,6 +1427,13 @@
     text-align: left;
   }
   .item .val { opacity: 0.65; overflow: hidden; text-overflow: ellipsis; }
+  .delay { display: flex; align-items: center; gap: 6px; margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid rgba(255, 255, 255, 0.12); font-size: 13px; }
+  .delay span { flex: 1; }
+  .delay button { min-width: 34px; height: 30px; border: 0; border-radius: 15px; background: rgba(255, 255, 255, 0.14); color: inherit; font: inherit; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  .delay button:nth-of-type(1) { order: 1; }
+  .delay button:nth-of-type(2) { order: 3; }
+  .delay .now { order: 2; min-width: 84px; background: none; font-variant-numeric: tabular-nums; }
+  .delay .now:disabled { opacity: 0.6; }
   .item.head { justify-content: flex-start; gap: 4px; font-weight: 600; border-bottom: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px 10px 0 0; margin-bottom: 4px; }
   .item.on { font-weight: 600; }
   .item.on::after { content: '✓'; opacity: 0.9; }

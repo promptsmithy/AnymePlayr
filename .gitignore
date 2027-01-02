@@ -1,5 +1,6 @@
 /target
 /.apple-team
+/.log-code
 node_modules/
 ui/dist/
 src-tauri/gen/schemas/

@@ -10,11 +10,13 @@
     onOpen,
     onResume,
     onDownloads,
+    onRemote,
     last = null,
   }: {
     onOpen: (url: string) => void
     onResume: (w: Watched) => void
     onDownloads: () => void
+    onRemote: () => void
     last?: { url: string; title: string } | null
   } = $props()
 
@@ -65,6 +67,14 @@
       <Icon name="download" size={20} />
       <span class="name">Downloads</span>
       <span class="host">{downloadLine}</span>
+    </button>
+  {/if}
+
+  {#if isIOS}
+    <button class="downloads" onclick={onRemote}>
+      <Icon name="remote" size={20} />
+      <span class="name">Remote</span>
+      <span class="host">For AnymePlayr on your computer</span>
     </button>
   {/if}
 
@@ -166,6 +176,7 @@
     border-radius: var(--radius);
     background: var(--surface);
   }
+  .downloads:has(+ .downloads) { margin-bottom: 10px; }
   .downloads:active { opacity: 0.7; }
   .downloads .host { margin-left: auto; font-variant-numeric: tabular-nums; }
   .continue:hover { background: var(--surface-2); }

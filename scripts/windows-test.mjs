@@ -31,6 +31,7 @@ const pages = {
 }
 // Releases, newest first: one without a Windows app, then one with it.
 pages['/releases'] = JSON.stringify([
+  { tag_name: 'v99.2.0-beta.1', prerelease: true, assets: [{ name: 'AnymePlayr_99.2.0-beta.1_x64.exe' }] },
   { tag_name: 'v99.1.0', assets: [{ name: 'AnymePlayr.ipa' }] },
   { tag_name: 'v99.0.0', assets: [{ name: 'AnymePlayr_99.0.0_x64.exe' }] },
 ])
@@ -252,6 +253,10 @@ await check('memory while a video plays', async () => {
   await sleep(25_000)
   return `AnymePlayr ${memory()} MB, WebView2 ${webviews()} MB`
 })
+await check('the website sleeps while a video plays', async () => {
+  await until('sleep', () => /site sleep: true/.test(log), 60)
+  return `AnymePlayr ${memory()} MB, WebView2 ${webviews()} MB`
+})
 await check('going back is instant', async () => {
   const js = (to) => `(async () => { const v = document.querySelector('video'); const t = performance.now()
     v.currentTime = ${to}; while (v.seeking || v.readyState < 3) await new Promise((r) => setTimeout(r, 10))
@@ -327,13 +332,21 @@ await check('the next episode stays in full screen', async () => {
   await press('Escape')
   await until('the address bar', () => run(SHELL, `!!document.querySelector('header input')`), 10)
 })
+/** A page in Settings, from the list next to it. */
+const settingsPage = async (name) => {
+  const found = await run(SHELL, `(() => { const b = [...document.querySelectorAll('nav[aria-label="Settings"] button')].find((b) => b.querySelector('b').textContent === '${name}'); b?.click(); return !!b })()`)
+  must(found, `no ${name} page`)
+  await sleep(300)
+}
 await check('settings', async () => {
   must(await click('Settings'), 'no Settings button')
   await sleep(1500)
   picture('6-settings')
+  await settingsPage('Downloads')
   must(await run(SHELL, `document.body.textContent.includes('Watched video on disk')`), 'the disk setting is missing')
 })
 await check('a new version is found', async () => {
+  await settingsPage('Updates and help')
   must(await click('Check now'), 'no Check now button')
   await until('the new version', () => run(SHELL, `document.body.textContent.includes('AnymePlayr 99.0.0 is available')`), 10)
   await run(SHELL, `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Check now').scrollIntoView({ block: 'center' })`)
@@ -342,7 +355,19 @@ await check('a new version is found', async () => {
   must(await click('Download page'), 'no Download page button')
   await until('its page in the browser', () => /update page \S+\/releases\/tag\/v99\.0\.0: opened true/.test(log), 10)
 })
+await check('a test version is found only when asked', async () => {
+  const flip = () => run(SHELL, `[...document.querySelectorAll('label')].find((l) => l.textContent.includes('Include test versions')).querySelector('input').click()`)
+  const shows = (version) => run(SHELL, `document.body.textContent.includes('AnymePlayr ${version} is available')`)
+  await flip()
+  await until('the old answer to go', async () => !(await shows('99.0.0')), 5)
+  must(await click('Check now'), 'no Check now button')
+  await until('the test version', () => shows('99.2.0-beta.1'), 10)
+  await flip()
+  must(await click('Check now'), 'no Check now button')
+  await until('the finished version again', () => shows('99.0.0'), 10)
+})
 await check('sync with another device', async () => {
+  await settingsPage('Sync')
   const fill = (i, text) => run(SHELL, `(() => { const e = document.querySelectorAll('form input')[${i}]; e.closest('details').open = true
     e.value = ${JSON.stringify(text)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.scrollIntoView({ block: 'center' }) })()`)
   await fill(0, 'me/lists')

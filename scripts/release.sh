@@ -1,8 +1,8 @@
 #!/bin/bash
-# Release the version that scripts/ipa.sh built.
+# Release the version that scripts/ipa.sh and scripts/mac.sh built.
 #   scripts/release.sh prepare NOTES-FILE   checks the IPA, adds it to sidestore.json
 #   (commit, push it to the `windows` branch and wait for its run)
-#   scripts/release.sh publish NOTES-FILE RUN   both apps, once that run has passed
+#   scripts/release.sh publish NOTES-FILE RUN   all three apps, once that run has passed
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,6 +11,7 @@ notes=$(cat "${2:?A file that says what is new}")
 repo=promptsmithy/AnymePlayr
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 ipa="$PWD/target/release-ipa/AnymePlayr.ipa"
+dmg="$PWD/target/release-mac/AnymePlayr_${version}_mac.dmg"
 
 publish() {
   local run=$1 files=target/release-files
@@ -18,13 +19,14 @@ publish() {
   [ "$(gh run view "$run" --repo "$repo" --json conclusion,headSha --jq '.conclusion + " " + .headSha')" = "success $(git rev-parse HEAD)" ] ||
     { echo "Run $run did not pass for this commit" >&2; exit 1; }
   grep -q "$(shasum -a 256 "$ipa" | cut -d' ' -f1)" sidestore.json || { echo "sidestore.json is for another IPA" >&2; exit 1; }
+  [ -f "$dmg" ] || { echo "Run scripts/mac.sh first." >&2; exit 1; }
   rm -rf "$files" && mkdir -p "$files"
   gh run download "$run" --repo "$repo" --name installer --dir "$files/run"
   mv "$files/run/single/AnymePlayr_${version}_x64.exe" "$files/"
   rm -rf "$files/run"
   if LC_ALL=C grep -qaiE "$HOME|$(id -un)" "$files"/*.exe; then echo "The exe names you" >&2; exit 1; fi
-  cp "$ipa" "$files/"
-  (cd "$files" && shasum -a 256 -- *.exe *.ipa > SHA256SUMS.txt)
+  cp "$ipa" "$dmg" "$files/"
+  (cd "$files" && shasum -a 256 -- *.exe *.dmg *.ipa > SHA256SUMS.txt)
   git push -q origin HEAD:main
   gh release create "v$version" "$files"/* --repo "$repo" --draft --title "AnymePlayr $version" --notes "$notes"
   # GitHub's bot publishes these files, see .github/workflows/publish.yml.
@@ -53,6 +55,7 @@ app="$tmp/Payload/AnymePlayr.app"
 got=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$app/Info.plist")
 [ "$got" = "$version" ] || { echo "The IPA is $got, not $version" >&2; exit 1; }
 id=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+privacy=$(python3 -c 'import json, plistlib, sys; print(json.dumps({k: v for k, v in plistlib.load(open(sys.argv[1], "rb")).items() if isinstance(v, str)}))' "$app/Info.plist")
 rm -f "$app/embedded.mobileprovision"
 codesign --force --sign - "$app" 2>/dev/null
 codesign --verify --deep --strict "$app"
@@ -69,7 +72,7 @@ rm -f "$ipa"
 (cd "$tmp" && zip -qry -X "$ipa" Payload)
 
 add_to_source() {
-  ID=$id VERSION=$version NOTES=$notes REPO=$repo IPA=$ipa SOURCE=sidestore.json python3 - <<'PY'
+  PRIVACY=$privacy ID=$id VERSION=$version NOTES=$notes REPO=$repo IPA=$ipa SOURCE=sidestore.json python3 - <<'PY'
 import datetime, hashlib, json, os, re
 e = os.environ
 # SideStore shows plain text: only what's new, without Markdown and install help.
@@ -81,6 +84,8 @@ app = source["apps"][0]
 if app["bundleIdentifier"] != e["ID"]:
     app["bundleIdentifier"] = e["ID"]
     app["versions"] = []
+# SideStore compares these with what the app asks for.
+app["appPermissions"]["privacy"] = {k: v for k, v in json.loads(e["PRIVACY"]).items() if k.endswith("UsageDescription")}
 new = {
     "version": e["VERSION"],
     "buildVersion": e["VERSION"],

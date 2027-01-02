@@ -2,7 +2,7 @@
 // Stored in localStorage for now; moves to a TOML file with anymeplayr-store
 // (planned). Components read from here, never hard-code.
 
-import type { Upscale } from './backend'
+import type { Upscale, UpscaleColours } from './backend'
 
 export const UPSCALERS: { id: Upscale; name: string; hint?: string }[] = [
   { id: 'off', name: 'Off' },
@@ -28,10 +28,20 @@ export type Action =
   | 'nextEpisode'
   | 'prevEpisode'
   | 'subtitles'
+  | 'subtitlesEarlier'
+  | 'subtitlesLater'
+
+export type AniSkip = 'on' | 'missing' | 'off'
 
 export type PlayerConfig = {
   /** Seconds for each seek action. `skip` is one anime opening. */
   seek: { small: number; large: number; skip: number }
+  /** Small pictures of the video while pointing at the seek bar. */
+  thumbnails: boolean
+  /** Windows: the website sleeps while AnymePlayr's player plays. */
+  siteSleep: boolean
+  /** Computers: a phone in the same network can be the remote. */
+  remote: boolean
   speeds: number[]
   volumeStep: number
   autoHideMs: number
@@ -48,6 +58,13 @@ export type PlayerConfig = {
     nextButtonAt: number
     /** Skip the intro without asking, where the site says when it is. */
     skipIntro: boolean
+    /** Intro and outro times from AniSkip: instead of the site's, only where
+     *  the site has none, or never. */
+    aniSkip: AniSkip
+    /** Say when an episode is filler. */
+    fillerLabels: boolean
+    /** Next goes past filler, where the way to a later episode is known. */
+    skipFiller: boolean
   }
   subtitles: {
     /** Turn subtitles on by themselves when a video has some. */
@@ -67,6 +84,8 @@ export type PlayerConfig = {
     override: boolean
     /** Draw styled (ASS) subtitles with their own look, whatever is set above. */
     keepAss: boolean
+    /** Seconds the subtitles move with each press of earlier or later. */
+    delayStep: number
   }
   /** Download settings, applied by the Rust proxy (fetcher::NetSettings). */
   network: NetworkConfig
@@ -86,6 +105,8 @@ export type PlayerConfig = {
   theme: 'system' | 'light' | 'dark'
   /** Remember the sites the user opens, to suggest them in the address bar. */
   siteHistory: boolean
+  /** On a computer: the update check also finds test versions. */
+  testVersions: boolean
   /** Ad blocker for the websites (AnymePlayr's own screens have no ads). */
   adblock: {
     enabled: boolean
@@ -102,6 +123,7 @@ export type PlayerConfig = {
   downloadFolder: string | null
   /** Windows: make the picture sharper where the window is larger than the video. */
   upscale: Upscale
+  upscaleColours: UpscaleColours
   /** Touch / drag gestures on the video. */
   gestures: {
     /** Drag up/down on the left half for volume, on the right half for brightness. */
@@ -153,6 +175,9 @@ export const isWindows = /Windows/.test(navigator.userAgent)
 
 export const defaultConfig: PlayerConfig = {
   seek: { small: 5, large: 10, skip: 85 },
+  thumbnails: true,
+  siteSleep: true,
+  remote: false,
   speeds: [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4],
   volumeStep: 0.05,
   autoHideMs: 2500,
@@ -174,6 +199,8 @@ export const defaultConfig: PlayerConfig = {
     nextEpisode: ['N'],
     prevEpisode: ['P'],
     subtitles: ['c'],
+    subtitlesEarlier: ['z'],
+    subtitlesLater: ['x'],
   },
   subtitles: {
     auto: true,
@@ -185,19 +212,22 @@ export const defaultConfig: PlayerConfig = {
     raise: 3,
     override: true,
     keepAss: true,
+    delayStep: 0.1,
   },
-  episodes: { autoNext: true, autoNextSeconds: 8, nextButtonAt: 120, skipIntro: false },
+  episodes: { autoNext: true, autoNextSeconds: 8, nextButtonAt: 120, skipIntro: false, aniSkip: 'off', fillerLabels: true, skipFiller: false },
   // Measured with anymeplayr-bench: more connections didn't help on test CDNs.
   network: { connections: 4, segmentsAhead: 6, mp4AheadMb: 4, cacheMb: isWindows ? 64 : 256, diskMb: 1024 },
   glass: { on: true, look: 'regular', ...glassPresets.regular },
   gestures: { enabled: true, sensitivity: 100, hold: true, holdSpeed: 2 },
   upscale: 'off',
+  upscaleColours: 'vivid',
   background: { player: true, sites: false },
   sleepMinutes: [15, 30, 45, 60],
   sleepCustom: 20,
   landscape: true,
   theme: 'system',
   siteHistory: true,
+  testVersions: false,
   adblock: { enabled: true, allowed: [], off: [], lists: [], rules: '' },
   downloadFolder: null,
 }
@@ -273,7 +303,12 @@ function load(): PlayerConfig {
       },
       downloadFolder: typeof saved.downloadFolder === 'string' ? saved.downloadFolder : null,
       upscale: UPSCALERS.some((u) => u.id === saved.upscale) ? saved.upscale : defaultConfig.upscale,
+      upscaleColours: saved.upscaleColours === 'accurate' ? 'accurate' : 'vivid',
+      thumbnails: saved.thumbnails !== false,
+      siteSleep: saved.siteSleep !== false,
+      remote: saved.remote === true,
       landscape: saved.landscape ?? defaultConfig.landscape,
+      testVersions: saved.testVersions === true,
       siteHistory: typeof saved.siteHistory === 'boolean' ? saved.siteHistory : defaultConfig.siteHistory,
       theme: ['system', 'light', 'dark'].includes(saved.theme) ? saved.theme : defaultConfig.theme,
     }

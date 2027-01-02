@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-filler-info"
+description = "Enables the filler_info command without any pre-configured scope."
+commands.allow = ["filler_info"]
+
+[[permission]]
+identifier = "deny-filler-info"
+description = "Denies the filler_info command without any pre-configured scope."
+commands.deny = ["filler_info"]

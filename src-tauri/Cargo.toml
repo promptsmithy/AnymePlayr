@@ -30,7 +30,7 @@ flate2 = "1"
 # Encrypts the synced lists (sync.rs). Both already in the tree: rustls, tauri.
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23"
-tokio = { version = "1", features = ["macros", "net", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "gzip"] }
 
 # Already in the tree through wry; used to lay out the two webviews natively.
@@ -42,6 +42,8 @@ objc2-app-kit = { version = "0.3", features = ["NSView", "NSWindow", "NSResponde
 # Choosing the downloads folder (iOS always uses the app's own folder).
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 tauri-plugin-dialog = "2"
+# Lets the AnymePlayr app on a phone find this computer (remote/announce.rs).
+mdns-sd = { version = "0.23", default-features = false }
 
 # Content rule lists for the ad blocker (platform/webkit_rules.rs). Also in the tree through wry.
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]

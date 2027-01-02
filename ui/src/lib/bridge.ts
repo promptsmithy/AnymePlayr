@@ -34,9 +34,20 @@ export const subtitles = {
 /** Where an episode's intro or outro is, in seconds, as the site says. */
 export type Skip = { kind: 'intro' | 'outro'; start: number; end: number }
 
+/** `first`'s times, and the other's for what `first` doesn't have. */
+export function joinSkips(first: Skip[], other: Skip[]): Skip[] {
+  const extra = other.filter((o) =>
+    first.every((f) => f.kind !== o.kind && (o.kind === 'outro' ? f.end <= o.start : o.end <= f.start)),
+  )
+  return [...first, ...extra]
+}
+
 export const skips = {
   list: (id: number) => invoke<Skip[]>('list_skips', { id }),
   onChange: (cb: () => void): Promise<UnlistenFn> => listen('skips', cb),
+  /** The same from AniSkip, for a video of this length. Sends the show and number. */
+  outside: (show: string, number: number, duration: number) =>
+    invoke<Skip[]>('outside_skips', { show, number, duration }),
 }
 
 export const streams = {
@@ -166,7 +177,14 @@ export type EpisodeInfo = {
   name: string | null
   prev: Target | null
   next: Target | null
+  filler?: Filler | null
+  /** If the next one is filler: the first one after the filler. */
+  story?: { number: number; target: Target } | null
 }
+
+/** `story`: the next episode that isn't filler. */
+export type Filler = { kind: FillerKind; next: FillerKind | null; story: number }
+export type FillerKind = 'story' | 'mixed' | 'filler'
 
 /** Options on the page such as servers or Sub/Dub; one is selected. */
 export type OptionGroup = {
@@ -178,7 +196,11 @@ export type PageInfo = { episode: EpisodeInfo; options: OptionGroup[] }
 
 /** Episodes and options found on the page in the site view. */
 export const page = {
+  /** Windows: the hidden website may sleep while the player plays. */
+  sleep: (on: boolean) => invoke<void>('site_sleep', { on }),
   info: () => invoke<PageInfo>('page_info'),
+  /** What the built-in list says about a downloaded episode. */
+  filler: (show: string, number: number) => invoke<Filler | null>('filler_info', { show, number }),
   /** Click an item page.info() found. */
   click: (index: number, newEpisode: boolean) => invoke<void>('page_click', { index, newEpisode }),
 }
@@ -211,8 +233,9 @@ export type Update = { version: string; notes: string }
 
 /** The newer version of AnymePlayr, if there is one. */
 export const updates = {
-  check: () => invoke<Update | null>('update_check'),
-  /** Windows: the page of that version, in the person's browser. */
+  /** `tests`: also test versions (Windows). */
+  check: (tests: boolean) => invoke<Update | null>('update_check', { tests }),
+  /** On a computer: the page of that version, in the person's browser. */
   open: (version: string) => invoke<void>('update_open', { version }),
 }
 
@@ -257,6 +280,88 @@ export const background = {
   sites: (on: boolean) => invoke<void>('set_site_background', { on }),
   /** iOS: some seconds more in the background, to load the next episode. */
   stayAwake: () => invoke<void>('stay_awake'),
+}
+
+/** What the player shows, for a phone that is its remote. */
+export type RemoteState = {
+  title: string
+  show: string
+  /** The next episode is being opened. */
+  loading: boolean
+  playing: boolean
+  time: number
+  duration: number
+  volume: number
+  muted: boolean
+  /** What the Skip button says now. */
+  skip: string
+  hasNext: boolean
+  hasPrev: boolean
+  fullscreen: boolean
+  settings: RemoteSetting[]
+  /** The episode, to go on with it on the phone. */
+  watch: Place | null
+}
+/** An episode and the time in it. */
+export type Place = Omit<Watched, 'key' | 'updated'>
+/** One of the player's settings; `now` is the id of the choice that's on. */
+export type RemoteSetting = { id: string; name: string; now: string; choices: { id: string; label: string }[] }
+export type RemoteCommand =
+  | { do: 'playPause' | 'pause' | 'mute' | 'skip' | 'next' | 'prev' | 'fullscreen' }
+  | { do: 'seek' | 'volume'; to: number }
+  | { do: 'seekBy'; by: number }
+  /** An entry of the phone's Continue watching. */
+  | ({ do: 'watch' } & Place)
+  | { do: 'choose'; setting: string; choice: string }
+export type RemoteCode = { code: string; name: string }
+export type RemoteStatus = {
+  on: boolean
+  name: string
+  address: string | null
+  phones: { id: string; name: string; connected: boolean }[]
+}
+
+/** Computers: a phone can be the remote. */
+export const remoteHost = {
+  set: (on: boolean) => invoke<void>('remote_set', { on }),
+  status: () => invoke<RemoteStatus>('remote_status'),
+  forget: (id: string) => invoke<void>('remote_forget', { id }),
+  /** What's playing; null: nothing. */
+  state: (state: Partial<RemoteState> | null) => void invoke('remote_state', { state }).catch(() => {}),
+  onCommand: (cb: (c: RemoteCommand) => void): Promise<UnlistenFn> => listen<RemoteCommand>('remote', (e) => cb(e.payload)),
+  onCode: (cb: (c: RemoteCode | null) => void): Promise<UnlistenFn> => listen<RemoteCode | null>('remote-code', (e) => cb(e.payload)),
+  onPhones: (cb: () => void): Promise<UnlistenFn> => listen('remote-phones', () => cb()),
+}
+
+export type FoundComputer = { id: string; name: string; paired: boolean }
+export type RemoteLink =
+  | { is: 'connecting' }
+  | { is: 'code'; name: string }
+  | { is: 'on'; id: string; name: string; player: RemoteState | null }
+  | { is: 'off'; error: string | null; again: boolean }
+
+/** iPhone: being the remote. */
+export const remote = {
+  find: (on: boolean) => invoke<void>('remote_find', { on }),
+  /** A found computer's id, or an address typed by hand. */
+  connect: (to: string) => invoke<void>('remote_connect', { to }),
+  code: (code: string) => invoke<void>('remote_code', { code }),
+  press: (command: RemoteCommand) => invoke<void>('remote_press', { command }),
+  leave: () => invoke<void>('remote_leave'),
+  /** The computers this phone is paired with. */
+  paired: () => invoke<FoundComputer[]>('remote_paired'),
+  onFound: (cb: (l: FoundComputer[]) => void): Promise<UnlistenFn> => listen<FoundComputer[]>('remote-found', (e) => cb(e.payload)),
+  onFindFailed: (cb: (why: string) => void): Promise<UnlistenFn> => listen<string>('remote-find-failed', (e) => cb(e.payload)),
+  onLink: (cb: (l: RemoteLink) => void): Promise<UnlistenFn> => listen<RemoteLink>('remote-link', (e) => cb(e.payload)),
+}
+
+/** The log for when something doesn't work. Never write a website or title in it. */
+export const helpLog = {
+  line: (text: string) => void invoke('log_line', { text }).catch(() => {}),
+  text: () => invoke<string>('log_text'),
+  code: () => invoke<string>('log_code'),
+  /** Encrypted, to whoever has the log code. */
+  send: () => invoke<void>('log_send'),
 }
 
 /** Dev builds only: log to the app's terminal output. */

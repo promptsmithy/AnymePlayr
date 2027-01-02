@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-site-sleep"
+description = "Enables the site_sleep command without any pre-configured scope."
+commands.allow = ["site_sleep"]
+
+[[permission]]
+identifier = "deny-site-sleep"
+description = "Denies the site_sleep command without any pre-configured scope."
+commands.deny = ["site_sleep"]

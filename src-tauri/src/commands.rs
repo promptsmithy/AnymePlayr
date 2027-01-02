@@ -93,6 +93,17 @@ pub fn hold_site_media<R: Runtime>(
     )
 }
 
+/// Windows: while AnymePlayr's player plays (`on`), the hidden website sleeps.
+/// Does nothing elsewhere.
+#[tauri::command]
+pub fn site_sleep<R: Runtime>(webview: Webview<R>, app: AppHandle<R>, on: bool) -> CmdResult<()> {
+    from_shell(&webview)?;
+    #[cfg(windows)]
+    crate::platform::windows::sleep::set(&app, on);
+    let _ = (app, on);
+    Ok(())
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevStart {
@@ -201,6 +212,17 @@ pub async fn page_info<R: Runtime>(
     Ok(info)
 }
 
+/// What the built-in list says about a downloaded episode.
+#[tauri::command]
+pub fn filler_info<R: Runtime>(
+    webview: Webview<R>,
+    show: String,
+    number: u32,
+) -> CmdResult<Option<anymeplayr_core::filler::Filler>> {
+    from_shell(&webview)?;
+    Ok(anymeplayr_core::filler::look(&show, number))
+}
+
 /// Click an item `page_info` found (an episode, a server…).
 #[tauri::command]
 pub fn page_click<R: Runtime>(
@@ -221,7 +243,11 @@ pub fn page_click<R: Runtime>(
         .clicking(new_episode);
     crate::streams::notify_shell(&app);
     match frame {
-        Some(frame) => crate::frames::eval(&app, frame, js),
+        Some(frame) => {
+            #[cfg(windows)]
+            crate::platform::windows::sleep::wake(&app);
+            crate::frames::eval(&app, frame, js)
+        }
         None => site::eval(&app, &js),
     }
 }

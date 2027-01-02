@@ -219,6 +219,90 @@ pub fn save_memory<R: Runtime>(app: &AppHandle<R>, on: bool) {
     }
 }
 
+/// While AnymePlayr's player plays, the website behind it sleeps: its scripts
+/// stop and it gives back memory. Anything AnymePlayr asks of it wakes it.
+pub mod sleep {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+    use std::time::Duration;
+    use tauri::{AppHandle, Runtime};
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::TrySuspendCompletedHandler;
+    use windows::core::Interface;
+
+    /// Late links and intro times still arrive after the video starts.
+    const SETTLE: Duration = Duration::from_secs(45);
+
+    static WANTED: AtomicBool = AtomicBool::new(false);
+    static ASLEEP: AtomicBool = AtomicBool::new(false);
+    /// Counts what happened, so that an old wait does nothing.
+    static TURN: AtomicU64 = AtomicU64::new(0);
+
+    pub fn set<R: Runtime>(app: &AppHandle<R>, on: bool) {
+        if WANTED.swap(on, SeqCst) != on {
+            wake(app);
+        }
+    }
+
+    /// Awake now. If the player still plays, it sleeps again after a while.
+    pub fn wake<R: Runtime>(app: &AppHandle<R>) {
+        let turn = TURN.fetch_add(1, SeqCst) + 1;
+        if ASLEEP.swap(false, SeqCst) {
+            let done = crate::site::with_web_view(app, |view| {
+                // SAFETY: main thread, live webview.
+                let done = view
+                    .cast::<ICoreWebView2_3>()
+                    .and_then(|v| unsafe { v.Resume() });
+                if let Err(e) = done {
+                    log::warn!("site sleep: {e}");
+                }
+            });
+            if let Err(e) = done {
+                log::warn!("site sleep: {e}");
+            }
+        }
+        if !WANTED.load(SeqCst) {
+            return;
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let still = || WANTED.load(SeqCst) && TURN.load(SeqCst) == turn;
+            tokio::time::sleep(SETTLE).await;
+            if !still() {
+                return;
+            }
+            suspend(&app, turn);
+        });
+    }
+
+    fn suspend<R: Runtime>(app: &AppHandle<R>, turn: u64) {
+        let done = crate::site::with_web_view(app, move |view| {
+            // Asked to do something in the meantime.
+            if TURN.load(SeqCst) != turn {
+                return;
+            }
+            ASLEEP.store(true, SeqCst);
+            let after = TrySuspendCompletedHandler::create(Box::new(move |result, slept| {
+                if (result.is_err() || !slept) && TURN.load(SeqCst) == turn {
+                    ASLEEP.store(false, SeqCst);
+                }
+                log::info!("site sleep: {slept}");
+                Ok(())
+            }));
+            // SAFETY: main thread, live webview. Fails while it's visible.
+            let asked = view
+                .cast::<ICoreWebView2_3>()
+                .and_then(|v| unsafe { v.TrySuspend(&after) });
+            if let Err(e) = asked {
+                ASLEEP.store(false, SeqCst);
+                log::info!("site sleep: {e}");
+            }
+        });
+        if let Err(e) = done {
+            log::warn!("site sleep: {e}");
+        }
+    }
+}
+
 // ── Requests ────────────────────────────────────────────────────────────────
 
 /// The filter lists' word for what is asked for.

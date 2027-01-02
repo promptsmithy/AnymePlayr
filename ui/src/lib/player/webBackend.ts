@@ -10,10 +10,12 @@ import {
   type StreamSource,
   type SubtitleTrack,
   type Upscale,
+  type UpscaleColours,
 } from './backend'
 import { screen } from '../bridge'
 import { isIOS, isWindows } from './config.svelte'
 import type { Upscaler } from './upscale'
+import type { Thumbnails } from './thumbnails'
 
 export class WebBackend implements PlayerBackend {
   private hls: Hls | null = null
@@ -43,8 +45,11 @@ export class WebBackend implements PlayerBackend {
   /** Paused while the app wasn't on screen, and not played since. */
   private resting = false
 
+  private source: StreamSource | null = null
+  private thumbnails: Thumbnails | null = null
   private upscaler: Upscaler | null = null
   private upscale: Upscale = 'off'
+  private upscaleColours: UpscaleColours = 'vivid'
   /** Counts the switches, so a slow start can't undo a newer one. */
   private upscaleTurn = 0
 
@@ -135,6 +140,9 @@ export class WebBackend implements PlayerBackend {
   async load(source: StreamSource, startAt = 0) {
     this.teardownHls()
     this.clearSubtitles()
+    this.thumbnails?.destroy()
+    this.thumbnails = null
+    this.source = source
     this.set({ ...initialState, volume: this.video.volume, muted: this.video.muted, upscaling: this.state.upscaling })
     // A new video: try again what didn't work with the last one.
     if (this.upscale !== 'off' && !this.upscaler) this.setUpscaling(this.upscale)
@@ -169,17 +177,20 @@ export class WebBackend implements PlayerBackend {
         }))
         this.publishSubtitles()
       })
+      // Its lines arrive bit by bit, with the stream's own times.
+      hls.on(Hls.Events.SUBTITLE_FRAG_PROCESSED, () => this.arrangeAll())
       // WebKit switches new text tracks off by itself, and hls.js takes that as
-      // the user's choice. Put back what was really chosen.
+      // the user's choice. hls.js also switches some on by itself, which would
+      // show over a chosen file. Put back what was really chosen.
       hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, () => {
         setTimeout(() => {
           const id = this.state.subtitle
-          if (this.hls !== hls || !id?.startsWith('hls:')) return
-          const track = Number(id.slice(4))
+          if (this.hls !== hls) return
+          const track = id?.startsWith('hls:') ? Number(id.slice(4)) : -1
           if (hls.subtitleTrack === track) return
           if (!this.mayRestore()) return
           hls.subtitleTrack = track
-          hls.subtitleDisplay = true
+          hls.subtitleDisplay = track >= 0
         })
       })
       hls.on(Hls.Events.ERROR, (_, data) => this.onHlsError(data))
@@ -298,6 +309,7 @@ export class WebBackend implements PlayerBackend {
     }
     try {
       this.ass = { draw: new Renderer(file, this.video, { container: layer }), layer }
+      this.ass.draw.delay = this.delay
       // It starts drawing on this event, which is long gone if the file took a
       // while to download.
       if (!this.video.paused) this.video.dispatchEvent(new Event('playing'))
@@ -364,6 +376,8 @@ export class WebBackend implements PlayerBackend {
         el = document.createElement('track')
         el.kind = 'subtitles'
         el.label = sub.label
+        const { track } = el
+        el.addEventListener('load', () => this.arrangeCues(track))
         el.src = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }))
         this.video.appendChild(el)
         this.trackEls.set(id, el)
@@ -379,13 +393,28 @@ export class WebBackend implements PlayerBackend {
     if (this.state.subtitle !== id) return
     this.shownTrack = el
     el.track.mode = 'showing'
+    this.arrangeCues(el.track)
   }
 
   /** iOS: the phone's volume, 0–1 (null until read, and elsewhere). */
   private systemVolume: number | null = null
   private cueOverride = false
   private cueOriginals = new WeakMap<VTTCue, Pick<VTTCue, 'line' | 'position' | 'align' | 'size' | 'snapToLines'>>()
+  /** Seconds to show subtitles later, and the times the file gave each cue. */
+  private delay = 0
+  private cueTimes = new WeakMap<TextTrackCue, { start: number; end: number }>()
   private watchedTracks = new WeakSet<TextTrack>()
+
+  setSubtitleDelay(seconds: number) {
+    if (seconds === this.delay) return
+    this.delay = seconds
+    if (this.ass) this.ass.draw.delay = seconds
+    this.arrangeAll()
+  }
+
+  private arrangeAll() {
+    for (const t of Array.from(this.video.textTracks)) this.arrangeCues(t)
+  }
 
   setCueOverride(on: boolean) {
     this.cueOverride = on
@@ -396,9 +425,29 @@ export class WebBackend implements PlayerBackend {
   private watchTrack(track: TextTrack) {
     if (!this.watchedTracks.has(track)) {
       this.watchedTracks.add(track)
-      track.addEventListener('cuechange', () => this.placeCues(track))
+      track.addEventListener('cuechange', () => this.arrangeCues(track))
     }
+    this.arrangeCues(track)
+  }
+
+  private arrangeCues(track: TextTrack) {
     this.placeCues(track)
+    this.timeCues(track)
+  }
+
+  private timeCues(track: TextTrack) {
+    for (const c of Array.from(track.cues ?? [])) {
+      let own = this.cueTimes.get(c)
+      if (!own) {
+        if (!this.delay) continue
+        own = { start: c.startTime, end: c.endTime }
+        this.cueTimes.set(c, own)
+      }
+      const start = Math.max(0, own.start + this.delay)
+      const end = Math.max(0, own.end + this.delay)
+      if (c.startTime !== start) c.startTime = start
+      if (c.endTime !== end) c.endTime = end
+    }
   }
 
   private placeCues(track: TextTrack) {
@@ -428,7 +477,7 @@ export class WebBackend implements PlayerBackend {
     if (how === 'off') return
     import('./upscale')
       .then(async ({ Upscaler }) => {
-        const upscaler = await Upscaler.create(this.video, how, (upscaling) => {
+        const upscaler = await Upscaler.create(this.video, how, this.upscaleColours, (upscaling) => {
           if (turn !== this.upscaleTurn) return
           if (upscaling === 'slow' || upscaling === 'failed') this.upscaler = null
           this.set({ upscaling })
@@ -440,6 +489,20 @@ export class WebBackend implements PlayerBackend {
         console.warn('upscaling is not possible', e)
         if (turn === this.upscaleTurn) this.set({ upscaling: 'failed' })
       })
+  }
+
+  setUpscaleColours(colours: UpscaleColours) {
+    this.upscaleColours = colours
+    this.upscaler?.setColours(colours)
+  }
+
+  async thumbnail(time: number) {
+    const source = this.source
+    if (!source) return null
+    const { Thumbnails } = await import('./thumbnails')
+    if (source !== this.source) return null
+    this.thumbnails ??= new Thumbnails(source)
+    return this.thumbnails.at(time)
   }
 
   canPictureInPicture() {
@@ -487,6 +550,9 @@ export class WebBackend implements PlayerBackend {
   }
 
   destroy() {
+    this.source = null
+    this.thumbnails?.destroy()
+    this.thumbnails = null
     this.upscaleTurn++
     this.upscaler?.destroy()
     this.upscaler = null

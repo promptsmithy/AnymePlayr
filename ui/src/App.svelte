@@ -9,19 +9,25 @@
     devStartUrl,
     downloads as downloadsApi,
     page,
+    remote,
+    remoteHost,
     screen,
     settings,
     site,
     streamLabel,
     streams as streamsApi,
+    joinSkips,
     skips as skipsApi,
     songs as songsApi,
     subtitles as subtitlesApi,
     type SongInfo,
+    type Filler,
     type Skip,
     type DownloadItem,
     type SubtitleInfo,
     type EpisodeInfo,
+    type FoundComputer,
+    type Place,
     type OptionGroup,
     type Target,
     type StreamInfo,
@@ -37,12 +43,14 @@
   import Player from './lib/player/Player.svelte'
   import { fullscreen, setFullscreen } from './lib/player/fullscreen.svelte'
   import Settings from './lib/Settings.svelte'
-  import { isFinished, record, savedPosition, type Watched } from './lib/browse/history.svelte'
-  import { actionFor, config, glassVars, isIOS, saveConfig } from './lib/player/config.svelte'
+  import Remote from './lib/remote/Remote.svelte'
+  import { pairing, setRemote, watchPairing } from './lib/remote/host.svelte'
+  import { isFinished, keyFor, record, savedPosition, type Watched } from './lib/browse/history.svelte'
+  import { actionFor, config, glassVars, isIOS, saveConfig, isWindows } from './lib/player/config.svelte'
   import { recordTitle, recordVisit } from './lib/browse/sites.svelte'
   import type { StreamSource } from './lib/player/backend'
 
-  type View = 'home' | 'site' | 'player' | 'settings' | 'downloads' | 'songs' | 'found'
+  type View = 'home' | 'site' | 'player' | 'settings' | 'downloads' | 'songs' | 'found' | 'remote'
 
   let view = $state<View>('home')
   /** Where to return when Settings closes. */
@@ -212,27 +220,56 @@
   function saveProgress() {
     if (!playing) return
     lastSaved = Date.now()
+    if (place) record({ ...place, position: currentTime, duration: currentDuration })
+  }
+  /** The episode that's playing, as Continue watching keeps it. */
+  const place = $derived.by(() => {
+    if (!playing) return null
     if (local) {
       const { show, number, name, pageUrl, nextUrl } = local.item
-      record({ show, number, name, pageUrl, nextUrl, position: currentTime, duration: currentDuration })
-      return
+      return { show, number, name, pageUrl, nextUrl }
     }
-    if (!url) return
+    if (!url) return null
     const next = episode?.next
-    record({
+    return {
       show: episode?.show || episode?.title || title,
       number: episode?.number ?? null,
       name: episode?.name ?? null,
       pageUrl: url,
-      position: currentTime,
-      duration: currentDuration,
       nextUrl: next?.kind === 'url' ? next.url : null,
-    })
+    }
+  })
+
+  // iPhone: what plays here goes on there, and the other way round.
+  let computers = $state<FoundComputer[]>([])
+  $effect(() => {
+    void view // one may have been paired since
+    if (isIOS) remote.paired().then((l) => (computers = l)).catch(() => {})
+  })
+  let sending = $state<Place | null>(null)
+  function sendToComputer() {
+    if (!place) return
+    sending = { ...place, position: currentTime, duration: currentDuration }
+    saveProgress()
+    syncSoon()
+    playing = null
+    local = null
+    view = 'remote'
+  }
+  async function continueHere(p: Place) {
+    record(p)
+    await resume({ ...p, key: keyFor(p.pageUrl, p.show), updated: Date.now() })
+  }
+  async function closeRemote() {
+    sending = null
+    view = 'home'
   }
 
   function onTime(t: number, duration: number) {
     currentTime = t
     currentDuration = duration
+    // HLS corrects the length by a little while it loads.
+    if (Number.isFinite(duration) && Math.abs(duration - videoLength) > 1) videoLength = duration
     // Often enough that a closed or killed app loses little.
     if (Date.now() - lastSaved > 5000) saveProgress()
   }
@@ -252,7 +289,7 @@
   async function open(input: string) {
     error = ''
     try {
-      if (view === 'player') closePlayer()
+      if (view === 'player') await closePlayer()
       setUrl(await site.navigate(input))
       loading = true
       view = 'site'
@@ -276,7 +313,55 @@
   $effect(() => {
     void playing?.id
     skips = []
+    videoLength = 0
     readSkips()
+  })
+
+  // AniSkip's times, if the user wants them.
+  let videoLength = $state(0)
+  let outsideSkips = $state<Skip[]>([])
+  const siteSkips = $derived(local ? local.skips : skips)
+  const allSkips = $derived(
+    config.episodes.aniSkip === 'on'
+      ? joinSkips(outsideSkips, siteSkips)
+      : config.episodes.aniSkip === 'missing'
+        ? joinSkips(siteSkips, outsideSkips)
+        : siteSkips,
+  )
+  const askShow = $derived(local ? local.item.show : (episode?.show ?? ''))
+  const askNumber = $derived(local ? local.item.number : (episode?.number ?? null))
+  const askOutside = $derived(
+    !!playing &&
+      videoLength > 0 &&
+      (config.episodes.aniSkip === 'on' || (config.episodes.aniSkip === 'missing' && siteSkips.length < 2)),
+  )
+  $effect(() => {
+    const [show, number, length] = [askShow, askNumber, videoLength]
+    outsideSkips = []
+    if (!askOutside || !show || number == null) return
+    let current = true
+    // The site's own times and the page's title often come a little later.
+    const timer = setTimeout(() => {
+      skipsApi
+        .outside(show, number, length)
+        .then((l) => current && (outsideSkips = l))
+        .catch((e) => devLog(`AniSkip: ${e}`))
+    }, config.episodes.aniSkip === 'on' ? 500 : 4000)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  })
+
+  // Downloaded episodes have no page that says whether they're filler.
+  let localFiller = $state<Filler | null>(null)
+  $effect(() => {
+    const item = local?.item
+    localFiller = null
+    if (!item || item.number == null) return
+    let current = true
+    page.filler(item.show, item.number).then((f) => current && (localFiller = f)).catch(() => {})
+    return () => (current = false)
   })
 
   async function showSite() {
@@ -354,7 +439,8 @@
   }
 
   /** Open the previous / next episode and play its video when it's found. */
-  async function goEpisode(dir: 'prev' | 'next') {
+  async function goEpisode(to: 'prev' | 'next' | 'story') {
+    const dir = to === 'prev' ? 'prev' : 'next'
     // Nothing plays until it's there: ask iOS for the time to load it.
     if (document.hidden) background.stayAwake().catch(() => {})
     if (local) {
@@ -363,16 +449,18 @@
       else if (step) await playLocal(step)
       return
     }
-    const target = episode?.[dir]
+    const past = to === 'story' ? episode?.story : null
+    const target = past?.target ?? episode?.[dir]
     if (!target) return
     const n = episode?.number
+    const number = past?.number ?? (n != null ? n + (dir === 'next' ? 1 : -1) : null)
     // Already on this device? Play that: it starts at once and uses no data.
-    if (n != null) {
-      const key = await downloadsApi.key(showName, dir === 'next' ? n + 1 : n - 1, null).catch(() => '')
+    if (number != null) {
+      const key = await downloadsApi.key(showName, number, null).catch(() => '')
       const saved = key ? findDownload(key) : undefined
       if (saved && isReady(saved)) return playLocal(saved)
     }
-    const label = n != null ? `Episode ${dir === 'next' ? n + 1 : n - 1}` : dir === 'next' ? 'the next episode' : 'the previous episode'
+    const label = number != null ? `Episode ${number}` : dir === 'next' ? 'the next episode' : 'the previous episode'
     await switchTo(label, target, true)
   }
 
@@ -551,6 +639,53 @@
     settings.setAdblock($state.snapshot(config.adblock)).catch((e) => devLog(`ad blocker: ${e}`))
   })
 
+  // Computers: a phone as the remote. The player itself says what it plays.
+  $effect(() => {
+    if (!isIOS) setRemote(config.remote)
+  })
+  $effect(() => {
+    if (isIOS || !config.remote || (view === 'player' && playing)) return
+    const opening = view === 'player' && switching ? switching : watchingFor
+    remoteHost.state(opening ? { loading: true, title: opening.label } : null)
+  })
+  // The website's own view would cover the code.
+  onMount(() => {
+    if (isIOS) return
+    const unlisten = remoteHost.onCommand((c) => {
+      // Rust let through only normal website addresses.
+      if (c.do === 'watch') watchFromPhone({ ...c, key: keyFor(c.pageUrl, c.show), updated: Date.now() })
+    })
+    return () => void unlisten.then((f) => f())
+  })
+  async function watchFromPhone(w: Watched) {
+    const before = watchingFor
+    watchingFor = { label: w.show, until: Date.now() + 60_000 }
+    clearTimeout(watchingTimer)
+    watchingTimer = setTimeout(() => (watchingFor = null), 60_000)
+    if (before?.label === w.show) return // tapped twice
+    if (switching) endSwitch()
+    if (view === 'player') await closePlayer() // saves its own place first
+    record(w) // it starts at the phone's place
+    await resume(w)
+  }
+  /** What a phone started, until it plays. */
+  let watchingFor = $state<{ label: string; until: number } | null>(null)
+  let watchingTimer: ReturnType<typeof setTimeout> | undefined
+  $effect(() => {
+    if (view === 'player' && playing) watchingFor = null
+  })
+  const pairingNow = $derived(!!pairing.now)
+  $effect(() => {
+    if (!pairingNow || untrack(() => view) !== 'site') return
+    site.show(false, true)
+    return () => view === 'site' && site.show(true, true)
+  })
+
+  // Windows: nobody needs the website while a video plays.
+  const siteMaySleep = $derived(isWindows && config.siteSleep && view === 'player' && !switching && !!(playing || local))
+  $effect(() => {
+    if (isWindows) page.sleep(siteMaySleep).catch((e) => devLog(`site sleep: ${e}`))
+  })
   $effect(() => {
     if (isIOS) background.sites(config.background.sites).catch((e) => devLog(`background play: ${e}`))
   })
@@ -622,6 +757,7 @@
     })
     const stopDownloads = watchDownloads()
     const stopSync = watchSync()
+    const stopPairing = isIOS ? () => {} : watchPairing()
     const unlistenSleep = watchSleep(() => {
       pauseSong()
       if (playing) saveProgress()
@@ -668,6 +804,7 @@
     return () => {
       stopDownloads()
       stopSync()
+      stopPairing()
       unlistenSleep.then((f) => f())
       unlistenSite.then((f) => f())
       unlistenStreams.then((f) => f())
@@ -713,7 +850,7 @@
 {/if}
 
 {#if view === 'home'}
-  <Home onOpen={open} onResume={resume} onDownloads={openDownloads} last={siteLoaded ? null : lastPage} />
+  <Home onOpen={open} onResume={resume} onDownloads={openDownloads} onRemote={() => ((sending = null), (view = 'remote'))} last={siteLoaded ? null : lastPage} />
   {#if siteLoaded && url}
     <button class={['resume', { raised: music.at >= 0 }]} onclick={showSite}>Back to {new URL(url).hostname} →</button>
   {/if}
@@ -729,6 +866,10 @@
 
 {#if view === 'songs'}
   <Songs onOpenPage={open} onClose={openDownloads} />
+{/if}
+
+{#if view === 'remote'}
+  <Remote {sending} {computers} onContinue={continueHere} onClose={closeRemote} />
 {/if}
 
 {#if view === 'found'}
@@ -748,10 +889,12 @@
     onDownload={local ? undefined : startDownload}
     nextGuessed={!local && episode?.next?.kind === 'url' && episode.next.guessed}
     onEpisode={goEpisode}
+    filler={local ? localFiller : episode?.filler}
+    story={local ? null : episode?.story?.number}
     options={local ? [] : options}
     onOption={pickOption}
     subtitleFiles={local ? local.subtitles : subtitleFiles}
-    skips={local ? local.skips : skips}
+    skips={allSkips}
     {onTime}
     source={playing.source}
     startAt={playing.startAt}
@@ -759,6 +902,8 @@
     currentId={playing.id}
     onPickStream={play}
     onClose={closePlayer}
+    {place}
+    onSend={isIOS && place && computers.length ? sendToComputer : undefined}
   />
 {/if}
 
@@ -787,6 +932,15 @@
   <div class="toast glass">Press play on the site's player. AnymePlayr takes over when the video starts. <button onclick={endSwitch}>✕</button></div>
 {/if}
 
+{#if pairing.now}
+  <div class="ask" role="alertdialog" aria-label="Code for the remote">
+    <div class="box glass dark">
+      <b>{pairing.now.name || 'A phone'} wants to be the remote</b>
+      <p>Type this code on it. If that isn't you, do nothing.</p>
+      <span class="code">{pairing.now.code}</span>
+    </div>
+  </div>
+{/if}
 {#if duplicate}
   {const d = $derived(duplicate.item)}
   <div class="ask" role="dialog" aria-label="Already downloaded">
@@ -867,6 +1021,7 @@
     color: #fff;
     text-align: center;
   }
+  .box .code { padding-left: 14px; font-size: 44px; font-weight: 600; letter-spacing: 14px; font-variant-numeric: tabular-nums; }
   .box p { margin: 0 0 8px; font-size: 13px; opacity: 0.7; }
   .box button { padding: 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; }
   .box .primary { background: rgba(255, 255, 255, 0.9); color: #111; font-weight: 600; }

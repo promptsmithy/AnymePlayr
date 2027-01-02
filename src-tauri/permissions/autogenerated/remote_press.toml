@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remote-press"
+description = "Enables the remote_press command without any pre-configured scope."
+commands.allow = ["remote_press"]
+
+[[permission]]
+identifier = "deny-remote-press"
+description = "Denies the remote_press command without any pre-configured scope."
+commands.deny = ["remote_press"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remote-find"
+description = "Enables the remote_find command without any pre-configured scope."
+commands.allow = ["remote_find"]
+
+[[permission]]
+identifier = "deny-remote-find"
+description = "Denies the remote_find command without any pre-configured scope."
+commands.deny = ["remote_find"]

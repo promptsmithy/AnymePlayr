@@ -1,9 +1,12 @@
 <script lang="ts">
   import { downloads, settings, type AdblockStatus, type DownloadFolder } from './bridge'
+  import { MediaQuery } from 'svelte/reactivity'
   import { config, defaultConfig, isIOS, isWindows, subtitleCss, UPSCALERS, type GlassConfig } from './player/config.svelte'
   import Icon from './player/Icon.svelte'
   import SubtitleExample from './SubtitleExample.svelte'
   import { clearSites, sites } from './browse/sites.svelte'
+  import HelpSettings from './HelpSettings.svelte'
+  import RemoteSettings from './remote/RemoteSettings.svelte'
   import SyncSettings from './SyncSettings.svelte'
   import SleepCustom from './SleepCustom.svelte'
   import { setSleep, sleep, sleepLabel } from './sleep.svelte'
@@ -124,21 +127,44 @@
   // settings, as the player would. On a computer the box above the sliders
   // shows it, without covering the window.
   let sliding = $state(false)
-  const subtitleNote = $derived(
-    [
-      config.subtitles.auto ? 'On by themselves' : 'Off until you turn them on',
-      `${config.subtitles.size}%`,
-      config.subtitles.style === 'box' ? 'box' : 'outline',
-    ].join(' · '),
-  )
   const stopSliding = () => (sliding = false)
+
+  // One page per subject. A wide window has the list next to the page, a
+  // narrow one has the list first.
+  const pages = [
+    { id: 'player', name: 'Player', about: isWindows ? 'Upscaling, seeking and gestures' : 'Seeking and gestures' },
+    { id: 'episodes', name: 'Episodes', about: 'Skip the intro, play the next one' },
+    { id: 'subtitles', name: 'Subtitles', about: 'When they show, and how they look' },
+    { id: 'appearance', name: 'Appearance', about: 'Theme and glass' },
+    { id: 'websites', name: 'Websites', about: 'Ad blocker and history' },
+    { id: 'downloads', name: 'Downloads', about: 'Folder, speed and memory' },
+    { id: 'sync', name: 'Sync', about: 'Your lists on all your devices' },
+    { id: 'sleep', name: 'Sleep timer', about: 'Pause after some time' },
+    ...(isIOS ? [] : [{ id: 'remote', name: 'Phone remote', about: 'Control the player from your iPhone' } as const]),
+    { id: 'about', name: isWindows ? 'Updates and help' : 'Updates', about: isWindows ? 'New versions and the log' : 'The version you have' },
+  ] as const
+  type Page = (typeof pages)[number]['id']
+  const wide = new MediaQuery('(min-width: 760px)')
+  let chosen = $state<Page | null>(null)
+  const shown = $derived(chosen ?? (wide.current ? 'player' : null))
+  const title = $derived(pages.find((p) => p.id === shown)?.name)
+  function open(id: Page | null) {
+    chosen = id
+    scroller?.scrollTo(0, 0)
+  }
+  /** One step back: from the lists, from a page, then out. */
+  function back() {
+    if (filtersOpen) openFilters(false)
+    else if (chosen && !wide.current) open(null)
+    else onClose()
+  }
 
   function resetNetwork() {
     config.network = { ...defaultConfig.network }
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (filtersOpen ? openFilters(false) : onClose())} onpointerup={stopSliding} ontouchend={stopSliding} ontouchcancel={stopSliding} onblur={stopSliding} />
+<svelte:window onkeydown={(e) => e.key === 'Escape' && back()} onpointerup={stopSliding} ontouchend={stopSliding} ontouchcancel={stopSliding} onblur={stopSliding} />
 
 {#if sliding && isIOS}<SubtitleExample />{/if}
 
@@ -209,114 +235,78 @@
   </section>
 {:else}
   <header>
-    <button class="back" title="Back" aria-label="Back" onclick={onClose}><Icon name="chevronLeft" size={26} /></button>
-    <h1>Settings</h1>
+    <button class="back" title="Back" aria-label="Back" onclick={back}><Icon name="chevronLeft" size={26} /></button>
+    <h1>{wide.current || !shown ? 'Settings' : title}</h1>
   </header>
 
+  <div class={['pages', { wide: wide.current }]}>
+  {#if wide.current || !shown}
+    <nav class={{ group: !wide.current }} aria-label="Settings">
+      {#each pages as p (p.id)}
+        <button class="row nav" aria-current={shown === p.id ? 'page' : undefined} onclick={() => open(p.id)}>
+          <span><b>{p.name}</b>{#if !wide.current}<small>{p.about}</small>{/if}</span>
+          {#if !wide.current}<span class="next" aria-hidden="true">›</span>{/if}
+        </button>
+      {/each}
+    </nav>
+  {/if}
+  <div class="detail">
+  {#if shown === 'player'}
   <section>
-    <h2>Sleep timer</h2>
+    <h2>Video</h2>
 <div class="group">
-    <div class="row">
-      <span><b>Pause after</b> <small>{sleep.until || sleep.episode ? sleepLabel() : "Minutes. Stops AnymePlayr's player and the website."}</small></span>
-      <span class="presets">
-        <button class={{ on: !sleep.until && !sleep.episode }} onclick={() => setSleep(null)}>Off</button>
-        {#each config.sleepMinutes as m (m)}
-          <button class={{ on: sleep.minutes === m }} onclick={() => setSleep(m)}>{m}</button>
-        {/each}
-      </span>
-    </div>
-    <div class="row">
-      <span><b>Custom</b></span>
-      <SleepCustom />
-    </div>
-</div>
-  </section>
-
-  <section>
-    <h2>Appearance</h2>
-<div class="group">
-    <div class="row">
-      <span><b>Theme</b> <small>Light, dark, or follow the system.</small></span>
-      <span class="presets">
-        {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as const as [value, label] (value)}
-          <button class={{ on: config.theme === value }} onclick={() => (config.theme = value)}>{label}</button>
-        {/each}
-      </span>
-    </div>
     <label class="row">
-      <span><b>Liquid glass</b> <small>Player controls, menus, cards and buttons.</small></span>
-      <input type="checkbox" bind:checked={config.glass.on} />
-    </label>
-    {#if config.glass.on}
-    <div class="row">
-      <span><b>Look</b></span>
-      <span class="presets">
-        {#each looks as [value, label] (value)}
-          <button class={{ on: config.glass.look === value }} onclick={() => (config.glass.look = value)}>{label}</button>
-        {/each}
+      <span>
+        <b>Open AnymePlayr's player by itself</b>
+        <small>When a page loads a video. Otherwise use the ▶ AnymePlayr buttons.</small>
       </span>
-    </div>
-    <div class="preview">
-      <div class="swatch glass dark">Play · 12:04 / 23:40</div>
-    </div>
-    {#each config.glass.look === 'custom' ? glass : [] as g (g.key)}
+      <select bind:value={config.autoOpen}>
+        <option value="off">Never</option>
+        <option value="hls">Streams only (HLS)</option>
+        <option value="any">Any video</option>
+      </select>
+    </label>
+    {#if isWindows}
       <label class="row">
-        <span><b>{g.label}</b> <small>{g.help}</small></span>
-        <span class="value slider">
-          <input type="range" min="0" max={g.max} step="1" bind:value={config.glass[g.key]} />
-          <output>{config.glass[g.key]} {g.unit}</output>
+        <span>
+          <b>Upscale the video</b>
+          <small>Sharper lines when the window is larger than the video, made for anime. Uses the graphics card and more memory. Also under ⚙ in the player.</small>
         </span>
+        <select bind:value={config.upscale}>
+          {#each UPSCALERS as u (u.id)}<option value={u.id}>{u.name}{u.hint ? `: ${u.hint}` : ''}</option>{/each}
+        </select>
       </label>
-    {/each}
+      {#if config.upscale !== 'off'}
+        <label class="row">
+          <span>
+            <b>Colours while upscaling</b>
+            <small>Only differs on wide-colour screens. Vivid looks the same as without upscaling, Accurate is softer.</small>
+          </span>
+          <select bind:value={config.upscaleColours}>
+            <option value="vivid">Vivid</option>
+            <option value="accurate">Accurate</option>
+          </select>
+        </label>
+      {/if}
     {/if}
 </div>
   </section>
 
-  {#if blocker?.supported}
-    <section>
-      <h2>Ad blocker</h2>
-<div class="group">
-      <label class="row">
-        <span><b>Block ads and trackers</b> <small>On the websites you open.</small></span>
-        <input type="checkbox" bind:checked={config.adblock.enabled} />
-      </label>
-      {#if site}
-        <label class="row">
-          <span><b>Block on {site}</b> <small>Turn off if this site doesn't work.</small></span>
-          <input
-            type="checkbox"
-            disabled={!config.adblock.enabled}
-            checked={!config.adblock.allowed.includes(site)}
-            onchange={(e) => setAllowed(site, !e.currentTarget.checked)}
-          />
-        </label>
-      {/if}
-      {#each config.adblock.allowed.filter((h) => h !== site) as host (host)}
-        <div class="row">
-          <span><b>{host}</b> <small>Ads allowed</small></span>
-          <button class="link" onclick={() => setAllowed(host, false)}>Remove</button>
-        </div>
-      {/each}
-      <button class="row nav" onclick={() => openFilters(true)}>
-        <span><b>Filter lists</b> <small>Choose lists, add your own filters.</small></span>
-        <span class="value">{listsOn} on ›</span>
-      </button>
-</div>
-      <p class="note">{blockerNote}</p>
-    </section>
-  {/if}
-
   <section>
-    <h2>History</h2>
+    <h2>Seeking</h2>
 <div class="group">
-    <label class="row">
-      <span><b>Remember sites I open</b> <small>Suggested in the address bar. Kept on this device only.</small></span>
-      <input type="checkbox" bind:checked={config.siteHistory} />
+    <label class="row" hidden={isIOS}>
+      <span><b>Seek step</b> <small>Arrow keys</small></span>
+      <span class="value"><input type="number" min="1" max="120" bind:value={config.seek.small} /> s</span>
     </label>
-    <div class="row">
-      <span><b>Clear history</b> <small>{sites.list.length === 1 ? '1 site' : `${sites.list.length} sites`}</small></span>
-      <button class="link" disabled={!sites.list.length} onclick={clearSites}>Clear</button>
-    </div>
+    <label class="row">
+      <span><b>{isIOS ? 'Seek step' : 'Large seek step'}</b> <small>{isIOS ? 'Double-tap the sides and the ↺ ↻ buttons' : 'J / L and the ↺ ↻ buttons'}</small></span>
+      <span class="value"><input type="number" min="1" max="600" bind:value={config.seek.large} /> s</span>
+    </label>
+    <label class="row" hidden={isIOS}>
+      <span><b>Pictures on the seek bar</b> <small>Shows the scene you point at. Loads a little more video.</small></span>
+      <input type="checkbox" bind:checked={config.thumbnails} />
+    </label>
 </div>
   </section>
 
@@ -348,46 +338,95 @@
   </section>
 
   {#if isIOS}
-    <section>
-      <h2>Background play</h2>
+  <section>
+    <h2>Background play</h2>
 <div class="group">
-      <label class="row">
-        <span><b>AnymePlayr's player</b> <small>The sound goes on when you lock the phone or open another app.</small></span>
-        <input type="checkbox" bind:checked={config.background.player} />
-      </label>
-      <label class="row">
-        <span><b>Websites</b> <small>The same for the websites you open. Some sites don't allow this: check their terms.</small></span>
-        <input type="checkbox" bind:checked={config.background.sites} />
-      </label>
+    <label class="row">
+      <span><b>AnymePlayr's player</b> <small>The sound goes on when you lock the phone or open another app.</small></span>
+      <input type="checkbox" bind:checked={config.background.player} />
+    </label>
+    <label class="row">
+      <span><b>Websites</b> <small>The same for the websites you open. Some sites don't allow this: check their terms.</small></span>
+      <input type="checkbox" bind:checked={config.background.sites} />
+    </label>
 </div>
-    </section>
-  {/if}
-
-  {#if isIOS}
-    <section>
-      <h2>Screen</h2>
-<div class="group">
-      <label class="row">
-        <span>
-          <b>Play in landscape</b>
-          <small>Turn the screen sideways when the player opens and keep it there. Off: follow how you hold the device.</small>
-        </span>
-        <input type="checkbox" bind:checked={config.landscape} />
-      </label>
-</div>
-    </section>
-  {/if}
+  </section>
 
   <section>
-    <h2>Episodes</h2>
+    <h2>Screen</h2>
+<div class="group">
+    <label class="row">
+      <span>
+        <b>Play in landscape</b>
+        <small>Turn the screen sideways when the player opens and keep it there. Off: follow how you hold the device.</small>
+      </span>
+      <input type="checkbox" bind:checked={config.landscape} />
+    </label>
+</div>
+  </section>
+  {/if}
+  {:else if shown === 'episodes'}
+  <section>
+    <h2>Intro</h2>
 <div class="group">
     <label class="row">
       <span>
         <b>Skip the intro automatically</b>
-        <small>Only where the site says when the intro is. Otherwise use the Skip button.</small>
+        <small>Only where the time of the intro is known. Otherwise use the Skip button.</small>
       </span>
       <input type="checkbox" bind:checked={config.episodes.skipIntro} />
     </label>
+    <label class="row">
+      <span>
+        <b>Intro and outro times from AniSkip</b>
+        <small>
+          {config.episodes.aniSkip === 'on'
+            ? "Used instead of the site's times. The site's are used where AniSkip has none."
+            : config.episodes.aniSkip === 'missing'
+              ? 'Used only where the site has no times.'
+              : 'Only the times from the site are used.'}
+          Made by viewers, mostly for anime. The show's name goes to AniList, and its number and the episode to AniSkip.
+        </small>
+      </span>
+      <select bind:value={config.episodes.aniSkip}>
+        <option value="on">On</option>
+        <option value="missing">If not available</option>
+        <option value="off">Off</option>
+      </select>
+    </label>
+    <label class="row">
+      <span><b>Skip button</b> <small>About one anime opening</small></span>
+      <span class="value"><input type="number" min="1" max="600" bind:value={config.seek.skip} /> s</span>
+    </label>
+</div>
+  </section>
+
+  <section>
+    <h2>Filler</h2>
+<div class="group">
+    <label class="row">
+      <span>
+        <b>Show when an episode is filler</b>
+        <small>
+          From the site if it marks them, otherwise from a list of 45 long shows by
+          skipthefiller.com (CC BY 4.0). Nothing is sent.
+        </small>
+      </span>
+      <input type="checkbox" bind:checked={config.episodes.fillerLabels} />
+    </label>
+    <label class="row">
+      <span>
+        <b>Skip filler episodes</b>
+        <small>Next goes to the first episode after the filler. Episodes that are only partly filler stay.</small>
+      </span>
+      <input type="checkbox" bind:checked={config.episodes.skipFiller} />
+    </label>
+</div>
+  </section>
+
+  <section>
+    <h2>Next episode</h2>
+<div class="group">
     <label class="row">
       <span>
         <b>Play the next episode automatically</b>
@@ -410,14 +449,10 @@
     </label>
 </div>
   </section>
-
+  {:else if shown === 'subtitles'}
   <section>
     <h2>Subtitles</h2>
-<details class="group">
-    <summary class="row">
-      <span><b>Subtitle options</b> <small>{subtitleNote}</small></span>
-      <span class="arrow" aria-hidden="true">›</span>
-    </summary>
+<div class="group">
     <label class="row">
       <span>
         <b>Turn subtitles on by themselves</b>
@@ -480,56 +515,100 @@
       </span>
       <input type="checkbox" bind:checked={config.subtitles.keepAss} />
     </label>
-</details>
-  </section>
-
-  <section>
-    <h2>Playback</h2>
-<div class="group">
-    <label class="row">
-      <span>
-        <b>Open AnymePlayr's player by itself</b>
-        <small>When a page loads a video. Otherwise use the ▶ AnymePlayr buttons.</small>
-      </span>
-      <select bind:value={config.autoOpen}>
-        <option value="off">Never</option>
-        <option value="hls">Streams only (HLS)</option>
-        <option value="any">Any video</option>
-      </select>
-    </label>
-    {#if isWindows}
-      <label class="row">
-        <span>
-          <b>Upscale the video</b>
-          <small>Sharper lines when the window is larger than the video, made for anime. Uses the graphics card and more memory. Also under ⚙ in the player.</small>
-        </span>
-        <select bind:value={config.upscale}>
-          {#each UPSCALERS as u (u.id)}<option value={u.id}>{u.name}{u.hint ? `: ${u.hint}` : ''}</option>{/each}
-        </select>
-      </label>
-    {/if}
-    <label class="row" hidden={isIOS}>
-      <span><b>Seek step</b> <small>Arrow keys</small></span>
-      <span class="value"><input type="number" min="1" max="120" bind:value={config.seek.small} /> s</span>
-    </label>
-    <label class="row">
-      <span><b>{isIOS ? 'Seek step' : 'Large seek step'}</b> <small>{isIOS ? 'Double-tap the sides and the ↺ ↻ buttons' : 'J / L and the ↺ ↻ buttons'}</small></span>
-      <span class="value"><input type="number" min="1" max="600" bind:value={config.seek.large} /> s</span>
-    </label>
-    <label class="row">
-      <span><b>Skip button</b> <small>About one anime opening</small></span>
-      <span class="value"><input type="number" min="1" max="600" bind:value={config.seek.skip} /> s</span>
-    </label>
 </div>
   </section>
+  {:else if shown === 'appearance'}
+  <section>
+    <h2>Appearance</h2>
+<div class="group">
+    <div class="row">
+      <span><b>Theme</b> <small>Light, dark, or follow the system.</small></span>
+      <span class="presets">
+        {#each [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as const as [value, label] (value)}
+          <button class={{ on: config.theme === value }} onclick={() => (config.theme = value)}>{label}</button>
+        {/each}
+      </span>
+    </div>
+    <label class="row">
+      <span><b>Liquid glass</b> <small>Player controls, menus, cards and buttons.</small></span>
+      <input type="checkbox" bind:checked={config.glass.on} />
+    </label>
+    {#if config.glass.on}
+    <div class="row">
+      <span><b>Look</b></span>
+      <span class="presets">
+        {#each looks as [value, label] (value)}
+          <button class={{ on: config.glass.look === value }} onclick={() => (config.glass.look = value)}>{label}</button>
+        {/each}
+      </span>
+    </div>
+    <div class="preview">
+      <div class="swatch glass dark">Play · 12:04 / 23:40</div>
+    </div>
+    {#each config.glass.look === 'custom' ? glass : [] as g (g.key)}
+      <label class="row">
+        <span><b>{g.label}</b> <small>{g.help}</small></span>
+        <span class="value slider">
+          <input type="range" min="0" max={g.max} step="1" bind:value={config.glass[g.key]} />
+          <output>{config.glass[g.key]} {g.unit}</output>
+        </span>
+      </label>
+    {/each}
+    {/if}
+</div>
+  </section>
+  {:else if shown === 'websites'}
+  {#if blocker?.supported}
+  <section>
+    <h2>Ad blocker</h2>
+<div class="group">
+    <label class="row">
+      <span><b>Block ads and trackers</b> <small>On the websites you open.</small></span>
+      <input type="checkbox" bind:checked={config.adblock.enabled} />
+    </label>
+    {#if site}
+      <label class="row">
+        <span><b>Block on {site}</b> <small>Turn off if this site doesn't work.</small></span>
+        <input
+          type="checkbox"
+          disabled={!config.adblock.enabled}
+          checked={!config.adblock.allowed.includes(site)}
+          onchange={(e) => setAllowed(site, !e.currentTarget.checked)}
+        />
+      </label>
+    {/if}
+    {#each config.adblock.allowed.filter((h) => h !== site) as host (host)}
+      <div class="row">
+        <span><b>{host}</b> <small>Ads allowed</small></span>
+        <button class="link" onclick={() => setAllowed(host, false)}>Remove</button>
+      </div>
+    {/each}
+    <button class="row nav" onclick={() => openFilters(true)}>
+      <span><b>Filter lists</b> <small>Choose lists, add your own filters.</small></span>
+      <span class="value">{listsOn} on ›</span>
+    </button>
+</div>
+    <p class="note">{blockerNote}</p>
+  </section>
+  {/if}
 
   <section>
+    <h2>History</h2>
+<div class="group">
+    <label class="row">
+      <span><b>Remember sites I open</b> <small>Suggested in the address bar. Kept on this device only.</small></span>
+      <input type="checkbox" bind:checked={config.siteHistory} />
+    </label>
+    <div class="row">
+      <span><b>Clear history</b> <small>{sites.list.length === 1 ? '1 site' : `${sites.list.length} sites`}</small></span>
+      <button class="link" disabled={!sites.list.length} onclick={clearSites}>Clear</button>
+    </div>
+</div>
+  </section>
+  {:else if shown === 'downloads'}
+  <section>
     <h2>Downloads</h2>
-<details class="group">
-    <summary class="row">
-      <span><b>Download settings</b> <small>Where episodes are saved, and how fast video loads.</small></span>
-      <span class="arrow" aria-hidden="true">›</span>
-    </summary>
+<div class="group">
     {#if folder}
       <div class="row">
         <span>
@@ -539,6 +618,20 @@
         </span>
         {#if folder.changeable}<button class="link" onclick={chooseFolder}>Choose…</button>{/if}
       </div>
+    {/if}
+    <details>
+    <summary class="row">
+      <span><b>Speed and memory</b> <small>How fast video loads, and how much is kept.</small></span>
+      <span class="arrow" aria-hidden="true">›</span>
+    </summary>
+    {#if isWindows}
+      <label class="row">
+        <span>
+          <b>Let the website sleep while you watch</b>
+          <small>Saves memory. It wakes when you change the episode or go back. Turn it off if videos on a site stop after a while.</small>
+        </span>
+        <input type="checkbox" bind:checked={config.siteSleep} />
+      </label>
     {/if}
     {#each network as n (n.key)}
       <label class="row">
@@ -553,31 +646,65 @@
       </label>
     {/each}
     <div class="row">
-      <span><small>Changes apply to the next downloads. You're responsible for what you save: only download what you have the right to keep.</small></span>
+      <span><small>Changes apply to the next downloads.</small></span>
       <button class="link" onclick={resetNetwork}>Reset to defaults</button>
     </div>
-</details>
-  </section>
-
-  <SyncSettings />
-
-  {#if isIOS || isWindows}
-    <section>
-      <h2>Updates</h2>
-<div class="group">
-      <div class="row">
-        <span>
-          <b>AnymePlayr {update.current}</b>
-          {#if updateNote}<small aria-live="polite">{updateNote}</small>{/if}
-        </span>
-        {#if isWindows && available()}
-          <button class="link" onclick={openUpdate}>Download page</button>
-        {/if}
-        <button class="link" disabled={update.checking} onclick={() => checkForUpdate()}>Check now</button>
-      </div>
+    </details>
 </div>
-    </section>
-  {:else if update.current}<p class="version">AnymePlayr {update.current}</p>{/if}
+    <p class="note">You're responsible for what you save: only download what you have the right to keep.</p>
+  </section>
+  {:else if shown === 'sync'}
+  <SyncSettings />
+  {:else if shown === 'sleep'}
+  <section>
+    <h2>Sleep timer</h2>
+<div class="group">
+    <div class="row">
+      <span><b>Pause after</b> <small>{sleep.until || sleep.episode ? sleepLabel() : "Minutes. Stops AnymePlayr's player and the website."}</small></span>
+      <span class="presets">
+        <button class={{ on: !sleep.until && !sleep.episode }} onclick={() => setSleep(null)}>Off</button>
+        {#each config.sleepMinutes as m (m)}
+          <button class={{ on: sleep.minutes === m }} onclick={() => setSleep(m)}>{m}</button>
+        {/each}
+      </span>
+    </div>
+    <div class="row">
+      <span><b>Custom</b></span>
+      <SleepCustom />
+    </div>
+</div>
+  </section>
+  {:else if shown === 'remote'}
+  <RemoteSettings />
+  {:else if shown === 'about'}
+  <section>
+    <h2>Updates</h2>
+<div class="group">
+    <div class="row">
+      <span>
+        <b>AnymePlayr {update.current}</b>
+        {#if updateNote}<small aria-live="polite">{updateNote}</small>{/if}
+      </span>
+      {#if !isIOS && available()}
+        <button class="link" onclick={openUpdate}>Download page</button>
+      {/if}
+      <button class="link" disabled={update.checking} onclick={() => checkForUpdate()}>Check now</button>
+    </div>
+    {#if !isIOS}
+      <label class="row">
+        <span>
+          <b>Include test versions</b>
+          <small>Check now also finds versions with new features that aren't finished yet.</small>
+        </span>
+        <input type="checkbox" bind:checked={config.testVersions} />
+      </label>
+    {/if}
+</div>
+  </section>
+  {#if isWindows}<HelpSettings />{/if}
+  {/if}
+  </div>
+  </div>
 {/if}
 </main>
 
@@ -587,8 +714,8 @@
     inset: var(--safe-top) 0 0 0;
     overflow: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 0 max(16px, calc(50vw - 360px), var(--safe-right))
-      calc(60px + var(--safe-bottom)) max(16px, calc(50vw - 360px), var(--safe-left));
+    padding: 0 max(16px, calc(50vw - 440px), var(--safe-right))
+      calc(60px + var(--safe-bottom)) max(16px, calc(50vw - 440px), var(--safe-left));
     background: var(--bg);
     /* iOS system blue for controls: no orange in settings. */
     --control: #0a84ff;
@@ -617,6 +744,15 @@
     color: var(--text-dim);
     margin: 26px 16px 7px;
   }
+  .pages.wide { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 28px; align-items: start; }
+  .wide nav { position: sticky; top: 64px; display: flex; flex-direction: column; gap: 2px; margin-top: 12px; }
+  .wide nav .row { min-height: 40px; padding: 8px 14px; border-radius: 10px; }
+  .wide nav .row:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+  .wide nav .row[aria-current] { background: var(--surface); }
+  .wide nav .row[aria-current] b { font-weight: 600; }
+  .wide .detail > :global(section:first-child > h2) { margin-top: 12px; }
+  nav.group { margin-top: 12px; }
+  .next { color: var(--text-dim); font-size: 20px; line-height: 1; }
   /* A grouped card of rows, like iOS Settings. */
   .group {
     background: var(--surface);
@@ -639,7 +775,7 @@
   details[open] > summary .arrow { transform: rotate(-90deg); }
   .reset { align-self: flex-start; padding: 2px 0; }
   [hidden] { display: none !important; }
-  .group > :not(:last-child) { border-bottom: 0.5px solid color-mix(in srgb, var(--text-dim) 30%, transparent); }
+  .group > :not(:last-child), details > :not(:last-child) { border-bottom: 0.5px solid color-mix(in srgb, var(--text-dim) 30%, transparent); }
   .row > span:first-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
   b { font-weight: 500; font-size: 15px; }
   small { color: var(--text-dim); font-size: 12.5px; font-weight: normal; line-height: 1.35; }
@@ -660,6 +796,7 @@
   .sub-preview.tall { height: 180px; container-type: size; }
   output { min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); }
   input[type='range'] { accent-color: var(--control); }
+  select { max-width: 50%; }
   input[type='number'] { width: 64px; text-align: right; }
   input[type='number'], input[type='text'], select {
     padding: 6px 10px;
@@ -727,7 +864,6 @@
   }
   textarea { display: block; resize: vertical; font: 14px/1.5 ui-monospace, monospace; }
   .close:disabled { opacity: 0.45; }
-  .version { margin: 28px 0 0; text-align: center; font-size: 12.5px; color: var(--text-dim); }
   .note { color: var(--text-dim); font-size: 12.5px; margin: 8px 16px 0; }
   .presets { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--surface-2); flex: none; }
   .presets button { padding: 6px 12px; border-radius: 7px; font-size: 13px; color: var(--text); }

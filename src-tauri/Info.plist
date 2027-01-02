@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the Mac app's Info.plist by `cargo tauri build`. -->
+<plist version="1.0">
+<dict>
+	<!-- The remote: a phone finds this Mac once that is turned on. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>AnymePlayr lets your iPhone find this Mac, so the phone can be its remote.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_anymeplayr._tcp</string>
+	</array>
+	<!-- Let the site view open plain http:// pages too (web content only;
+	     AnymePlayr's own Rust networking isn't affected by ATS). -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

@@ -17,6 +17,9 @@ export type Level = { index: number; height: number; bitrate: number; label: str
 /** The filters that make the picture sharper. */
 export type Upscale = 'off' | 'anime4k' | 'ultra' | 'artcnn'
 
+/** On wide-colour screens: as strong as without upscaling, or as the video means them. */
+export type UpscaleColours = 'vivid' | 'accurate'
+
 /** `idle`: on, but the window isn't larger than the video. `slow`: this device
  *  can't keep up. `failed`: not possible here or with this video. */
 export type Upscaling = 'off' | 'idle' | 'on' | 'slow' | 'failed'
@@ -81,12 +84,17 @@ export interface PlayerBackend {
   setStyledSubtitles(on: boolean): void
   /** Show this subtitle track, or none. */
   setSubtitle(id: string | null): void
+  /** Show subtitles this many seconds later (below 0: earlier). Stays for the next loads. */
+  setSubtitleDelay(seconds: number): void
   /** Centre every cue at the bottom with its normal size, whatever the file asks for. */
   setCueOverride(on: boolean): void
   /** Keep playing when the app isn't on screen (iOS pauses it otherwise). */
   setBackground(on: boolean): void
   /** Make the picture sharper while it's shown larger than it is. */
   setUpscaling(how: Upscale): void
+  setUpscaleColours(colours: UpscaleColours): void
+  /** A small picture of the video near this time, or null: none, or another was asked for since. */
+  thumbnail(time: number): Promise<HTMLCanvasElement | null>
   /** Picture in picture: the video keeps playing in a small window. */
   canPictureInPicture(): boolean
   togglePictureInPicture(): void

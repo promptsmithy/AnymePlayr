@@ -4,7 +4,8 @@
 //
 // The result is drawn behind the <video>, whose own picture is moved out of
 // sight: its subtitles stay where they are, on top.
-import type { Upscale, Upscaling } from '../backend'
+import type { Upscale, UpscaleColours, Upscaling } from '../backend'
+import { helpLog } from '../../bridge'
 
 type Status = Exclude<Upscaling, 'off'>
 type Filters = () => Promise<{ default: string }>[]
@@ -16,6 +17,12 @@ const CHOICES: Record<Exclude<Upscale, 'off'>, Filters> = {
   ultra: () => [import('./anime4k-ultra/Anime4K-Ultra_DbL.glsl?raw')],
   artcnn: () => [import('./artcnn/ArtCNN_C4F16_DS.glsl?raw')],
 }
+
+/** The picture is filtered in strips, one after the other, which takes a
+ *  fraction of the graphics memory. They overlap by more than the filters
+ *  look around, so the result is the same. */
+const STRIPS = 4
+const OVERLAP = 16
 
 /** The filters' own limit: below this nothing is gained. */
 const MIN_SCALE = 1.2
@@ -29,9 +36,10 @@ type Pass = { program: WebGLProgram; inputs: string[]; uniforms: (WebGLUniformLo
 const VERTEX = `#version 300 es
 out vec2 uv;
 uniform float flip;
+uniform vec2 part;
 void main() {
   vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-  uv = vec2(p.x, mix(p.y, 1.0 - p.y, flip));
+  uv = vec2(p.x, mix(p.y, (1.0 - p.y) * part.x - part.y, flip));
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`
 const HEADER = `#version 300 es
@@ -48,9 +56,12 @@ export class Upscaler {
   private canvas = document.createElement('canvas')
   private gl: WebGL2RenderingContext
   private copy: WebGLProgram
+  private flip: WebGLUniformLocation | null
+  private part: WebGLUniformLocation | null
   private passes: Pass[] = []
   private textures: Texture[] = []
   private source: Texture | null = null
+  private strip: Texture | null = null
   /** By number of outputs. */
   private frameBuffers = new Map<number, WebGLFramebuffer>()
   private light = false
@@ -61,22 +72,28 @@ export class Upscaler {
   private status: Status = 'idle'
   private resize = new ResizeObserver(() => this.draw())
   private stopped = false
+  private wide = matchMedia('(color-gamut: p3)')
 
-  static async create(video: HTMLVideoElement, choice: Exclude<Upscale, 'off'>, onStatus: (s: Status) => void) {
+  static async create(video: HTMLVideoElement, choice: Exclude<Upscale, 'off'>, colours: UpscaleColours, onStatus: (s: Status) => void) {
     const files = async (f: Filters) => (await Promise.all(f())).map((m) => m.default)
-    return new Upscaler(video, await files(CHOICES[choice]), await files(light), onStatus)
+    return new Upscaler(video, await files(CHOICES[choice]), await files(light), colours, onStatus)
   }
 
   private constructor(
     private video: HTMLVideoElement,
     private filters: string[],
     private lighter: string[],
+    private colours: UpscaleColours,
     private onStatus: (s: Status) => void,
   ) {
     const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' })
     if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw new Error('no WebGL 2 with float textures')
     this.gl = gl
     this.copy = this.program(COPY)
+    this.flip = gl.getUniformLocation(this.copy, 'flip')
+    this.part = gl.getUniformLocation(this.copy, 'part')
+    this.matchScreen()
+    this.wide.addEventListener('change', this.matchScreen)
     this.canvas.setAttribute('aria-hidden', 'true')
     this.canvas.style.cssText =
       'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;visibility:hidden;filter:var(--video-filter,none)'
@@ -97,10 +114,24 @@ export class Upscaler {
     this.stopped = true
     this.video.cancelVideoFrameCallback(this.frame)
     this.resize.disconnect()
+    this.wide.removeEventListener('change', this.matchScreen)
     this.show(false)
     this.canvas.remove()
     // Gives the graphics memory back now.
     this.gl.getExtension('WEBGL_lose_context')?.loseContext()
+  }
+
+  /** Windows shows a video on a wide-colour screen without converting it, so it
+   *  looks stronger there. A canvas is converted and would look pale next to
+   *  it. `vivid` makes them the same, `accurate` is what the video means. */
+  private matchScreen = () => {
+    this.gl.drawingBufferColorSpace = this.colours === 'vivid' && this.wide.matches ? 'display-p3' : 'srgb'
+    if (this.status === 'on') this.draw()
+  }
+
+  setColours(colours: UpscaleColours) {
+    this.colours = colours
+    if (!this.stopped) this.matchScreen()
   }
 
   private end(status: Status) {
@@ -173,17 +204,30 @@ export class Upscaler {
       }
       gl.bindTexture(gl.TEXTURE_2D, this.source.tex)
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video)
-      const result = this.run(this.source)
       const cw = Math.round(w * Math.min(scale, 2))
       const ch = Math.round(h * Math.min(scale, 2))
       if (this.canvas.width !== cw || this.canvas.height !== ch) Object.assign(this.canvas, { width: cw, height: ch })
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-      gl.viewport(0, 0, cw, ch)
-      gl.useProgram(this.copy)
-      gl.uniform1f(gl.getUniformLocation(this.copy, 'flip'), 1)
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, result.tex)
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      const tall = Math.min(h, Math.ceil(h / STRIPS) + 2 * OVERLAP)
+      this.strip ??= this.texture(w, tall, false)
+      for (let n = 0; n < STRIPS; n++) {
+        const top = Math.max(0, Math.min(h - tall, Math.floor((h * n) / STRIPS) - OVERLAP))
+        this.target([this.source])
+        gl.bindTexture(gl.TEXTURE_2D, this.strip.tex)
+        gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, top, w, tall)
+        const result = this.run(this.strip)
+        const from = Math.round((ch * n) / STRIPS)
+        const to = Math.round((ch * (n + 1)) / STRIPS)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        gl.viewport(0, 0, cw, ch)
+        gl.enable(gl.SCISSOR_TEST)
+        gl.scissor(0, ch - to, cw, to - from)
+        gl.useProgram(this.copy)
+        gl.uniform1f(this.flip, 1)
+        gl.uniform2f(this.part, h / tall, top / tall)
+        gl.bindTexture(gl.TEXTURE_2D, result.tex)
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        gl.disable(gl.SCISSOR_TEST)
+      }
       if (this.busy) gl.deleteSync(this.busy)
       this.busy = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
       gl.flush()
@@ -191,6 +235,7 @@ export class Upscaler {
     } catch (e) {
       // For example a video this page may show but not read.
       console.warn('upscaling failed', e)
+      helpLog.line(`upscaling failed: ${e}`)
       this.end('failed')
     }
   }
@@ -319,8 +364,8 @@ export class Upscaler {
   }
 
   private freeTextures() {
-    for (const t of [this.source, ...this.textures]) if (t) this.gl.deleteTexture(t.tex)
+    for (const t of [this.source, this.strip, ...this.textures]) if (t) this.gl.deleteTexture(t.tex)
     this.textures = []
-    this.source = null
+    this.source = this.strip = null
   }
 }

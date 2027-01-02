@@ -14,9 +14,21 @@
       "category": "entertainment",
       "appPermissions": {
         "entitlements": [],
-        "privacy": {}
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "AnymePlayr looks for your computers that run AnymePlayr, so this iPhone can be their remote."
+        }
       },
       "versions": [
+        {
+          "version": "1.1.0",
+          "buildVersion": "1.1.0",
+          "date": "2027-01-02T14:07:46Z",
+          "localizedDescription": "Now also for Mac, with your iPhone as a remote, sharper video on Windows, and many smaller things for the player.\n\n- AnymePlayr for Mac, for Apple silicon and Intel\n- Your iPhone as the remote: control the player on your computer over your Wi-Fi, and move a video between the two at the same second. Turn it on once in the computer's settings\n- Upscaling on Windows: sharper lines when the window is larger than the video, with three filters to choose from. Off until you choose one\n- Skip the intro automatically, and see intro and outro on the seek bar. Where a site doesn't say when they are, AnymePlayr can ask AniSkip (off until you turn it on)\n- Filler episodes are marked, and can be skipped\n- Subtitle delay: move subtitles that come too early or too late\n- Small pictures on the seek bar when you point at it on a computer\n- Hold the video to play it at 2×\n- Settings have a page for each subject\n- Help log on Windows: copy it, or send it encrypted to someone who helps you\n- The picture no longer gets darker when you pause, and volume and brightness show their value in the middle\n- Fixed: a second subtitle from the stream could show over the one you chose",
+          "downloadURL": "https://github.com/promptsmithy/AnymePlayr/releases/download/v1.1.0/AnymePlayr.ipa",
+          "size": 6853597,
+          "sha256": "4da313ec6c94ebe1ccf754de58c3bbb5531e2e20bcff8ea44bd52364a528ac23",
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.0",
           "buildVersion": "1.0.0",

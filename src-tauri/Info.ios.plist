@@ -8,6 +8,13 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!-- The remote: finding computers that run AnymePlayr, and only those. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>AnymePlayr looks for your computers that run AnymePlayr, so this iPhone can be their remote.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_anymeplayr._tcp</string>
+	</array>
 	<!-- Let the site view open plain http:// pages too (web content only;
 	     AnymePlayr's own Rust networking isn't affected by ATS). -->
 	<key>NSAppTransportSecurity</key>

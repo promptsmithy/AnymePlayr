@@ -9,7 +9,8 @@ AnymePlayr is a Tauri v2 app (Rust core, Svelte + TS UI) for macOS, Windows and 
 - Dev: `cargo tauri dev`
 - iOS: `cargo tauri ios dev`
 - IPA for SideStore: `scripts/ipa.sh` (raises the version each time, so it installs as an update)
-- Release (only when the user asks): `scripts/release.sh prepare notes.md`, commit, push to `windows`, then `scripts/release.sh publish notes.md RUN`
+- Mac app (Apple silicon and Intel): `scripts/mac.sh`
+- Release (only when the user asks; build the IPA and the Mac app first): `scripts/release.sh prepare notes.md`, commit, push to `windows`, then `scripts/release.sh publish notes.md RUN`
 - Windows installer and a test on a real Windows: push to the `windows` branch (`.github/workflows/windows.yml`); it publishes nothing
 - Tests: `cargo test --workspace` and `npm --prefix ui run check`
 - Lint: `cargo fmt --all && cargo clippy --workspace -- -D warnings && npm --prefix ui run check`

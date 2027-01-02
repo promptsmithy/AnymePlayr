@@ -14,7 +14,9 @@
 //! Also finds groups of options on the page, such as servers or Sub/Dub:
 //! a few short buttons side by side where one is selected.
 
+use crate::filler::{self, Filler, Kind};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use url::Url;
 
 /// One `<a>` from the page, as collected by the shell's script.
@@ -30,6 +32,9 @@ pub struct Link {
     /// First line of its visible text.
     #[serde(default)]
     pub line: String,
+    /// The site's own mark: "filler", "mixed" or nothing.
+    #[serde(default)]
+    pub mark: String,
 }
 
 /// A clickable element that isn't a plain link (button, tab, list item…).
@@ -51,6 +56,9 @@ pub struct Item {
     /// Its class attribute: the selected item often differs only in that.
     #[serde(default)]
     pub class: String,
+    /// The site's own mark: "filler", "mixed" or nothing.
+    #[serde(default)]
+    pub mark: String,
 }
 
 /// What the page script collected.
@@ -110,6 +118,15 @@ pub struct EpisodeInfo {
     pub name: Option<String>,
     pub prev: Option<Target>,
     pub next: Option<Target>,
+    pub filler: Option<Filler>,
+    /// If the next one is filler: the one after the filler.
+    pub story: Option<Story>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Story {
+    pub number: u32,
+    pub target: Target,
 }
 
 /// A group of options on the page (servers, Sub/Dub, languages…).
@@ -145,10 +162,123 @@ pub fn analyze(page: &Page, frames: &[(usize, Page)]) -> PageInfo {
             }
         }
     }
+    mark_filler(&mut episode, page, frames);
     PageInfo {
         episode,
         options: page_options(page),
     }
+}
+
+/// What the site says about its episodes, if it marks filler at all.
+fn site_marks(page: &Page, frames: &[(usize, Page)], now: u32) -> HashMap<u32, Kind> {
+    let mut all: HashMap<u32, Kind> = HashMap::new();
+    let mut add = |n: Option<u32>, mark: &str| {
+        let kind = match mark {
+            "filler" => Kind::Filler,
+            "mixed" => Kind::Mixed,
+            _ => Kind::Story,
+        };
+        if let Some(n) = n {
+            let known = all.entry(n).or_insert(kind);
+            if *known == Kind::Story {
+                *known = kind;
+            }
+        }
+    };
+    for p in std::iter::once(page).chain(frames.iter().map(|(_, p)| p)) {
+        for group in groups_of(&p.items).iter().filter(|g| g.len() > 2) {
+            for i in group {
+                add(item_number(&i.label), &i.mark);
+            }
+        }
+    }
+    // Other numbered links (pages, dates) say nothing about episodes.
+    let here = normalize(&page.url).unwrap_or_default();
+    let path = |u: &str| u.split('?').next().unwrap_or_default().to_string();
+    let spots: Vec<NumberSpot> = number_spots(&here)
+        .into_iter()
+        .filter(|s| s.value == now)
+        .collect();
+    for l in &page.links {
+        let Some(href) = normalize(&l.href) else {
+            continue;
+        };
+        let Some(n) = item_number(&l.label).or_else(|| item_number(&l.line)) else {
+            continue;
+        };
+        let episode = spots.iter().any(|s| with_number(&here, *s, n) == href);
+        if episode || !l.mark.is_empty() || path(&href) == path(&here) {
+            add(Some(n), &l.mark);
+        }
+    }
+    // None marked, or all of them: that's no information.
+    let story = all.values().filter(|k| **k == Kind::Story).count();
+    if story == 0 || story == all.len() {
+        all.clear();
+    }
+    all
+}
+
+/// Is this episode filler, and is the next? The site's marks come first, then
+/// the built-in list.
+fn mark_filler(info: &mut EpisodeInfo, page: &Page, frames: &[(usize, Page)]) {
+    let Some(now) = info.number else { return };
+    let marks = site_marks(page, frames, now);
+    let list = filler::List::of(&info.show);
+    let kind = |n: u32| {
+        let listed = || list.as_ref().and_then(|l| l.kind(n));
+        marks.get(&n).copied().or_else(listed)
+    };
+    info.filler = filler::around(now, kind);
+    info.story = info
+        .filler
+        .filter(|f| f.next == Some(Kind::Filler) && info.next.is_some())
+        .and_then(|f| {
+            Some(Story {
+                number: f.story,
+                target: find_number(page, frames, now, f.story)?,
+            })
+        });
+}
+
+/// The way from episode `now` to episode `number`: a link, an item in a list,
+/// or the page's address with the other number.
+fn find_number(page: &Page, frames: &[(usize, Page)], now: u32, number: u32) -> Option<Target> {
+    let here = normalize(&page.url)?;
+    let mut spots = number_spots(&here);
+    spots.retain(|s| s.value == now);
+    spots.sort_by_key(|s| -s.score);
+    let links: Vec<String> = page
+        .links
+        .iter()
+        .filter_map(|l| normalize(&l.href))
+        .collect();
+    let linked = spots
+        .iter()
+        .map(|s| with_number(&here, *s, number))
+        .find(|u| links.contains(u));
+    if let Some(url) = linked {
+        return Some(Target::Url {
+            url,
+            guessed: false,
+        });
+    }
+    let pages = std::iter::once((0, page)).chain(frames.iter().map(|(id, p)| (*id, p)));
+    for (id, p) in pages {
+        for group in groups_of(&p.items) {
+            let at = |n| group.iter().find(|i| item_number(&i.label) == Some(n));
+            if let (true, Some(_), Some(item)) = (group.len() > 2, at(now), at(number)) {
+                return Some(Target::Click {
+                    index: id * FRAME_STEP + item.index,
+                });
+            }
+        }
+    }
+    let spot = spots.iter().find(|s| s.score >= 10)?;
+    Some(Target::Url {
+        url: with_number(&here, *spot, number),
+        guessed: true,
+    })
 }
 
 impl Target {
@@ -764,6 +894,7 @@ mod tests {
             label: label.into(),
             rel: String::new(),
             line: label.into(),
+            mark: String::new(),
         }
     }
     fn page(url: &str, title: &str, links: Vec<Link>) -> Page {
@@ -782,6 +913,7 @@ mod tests {
             group,
             current,
             class: class.into(),
+            mark: String::new(),
         }
     }
     fn u(s: &str) -> Option<Target> {
@@ -852,6 +984,7 @@ mod tests {
                 label: "".into(),
                 rel: "next".into(),
                 line: String::new(),
+                mark: String::new(),
             },
             link("https://ex.com/b", "« Prev"),
             link("https://ex.com/c", "Next"),
@@ -869,6 +1002,7 @@ mod tests {
             group: 0,
             current,
             class: String::new(),
+            mark: String::new(),
         }
     }
 
@@ -1133,5 +1267,72 @@ mod tests {
         );
         assert_eq!(episode_in_title("Bleach EP 12 HD"), Some(12));
         assert_eq!(episode_in_title("Deep sleep 4"), None);
+    }
+
+    #[test]
+    fn the_sites_filler_marks() {
+        let mut links: Vec<Link> = (1..=9)
+            .map(|n| link(&format!("https://ex.com/show/ep-{n}"), &n.to_string()))
+            .collect();
+        let plain = page(
+            "https://ex.com/show/ep-4",
+            "Blue Kite Episode 4",
+            links.clone(),
+        );
+        // No marks, and a show the list doesn't have.
+        let i = analyze(&plain, &[]).episode;
+        assert_eq!((i.filler, i.story), (None, None));
+
+        for n in [5, 6] {
+            links[n - 1].mark = "filler".into();
+        }
+        links[7].mark = "mixed".into();
+        // Another page of the list isn't an episode.
+        links.push(link("https://ex.com/show/list/30", "30"));
+        let at = |n: u32| {
+            let url = format!("https://ex.com/show/ep-{n}");
+            let title = format!("Blue Kite Episode {n}");
+            analyze(&page(&url, &title, links.clone()), &[]).episode
+        };
+        let i = at(4);
+        assert_eq!(i.filler.unwrap().kind, Kind::Story);
+        assert_eq!(i.filler.unwrap().next, Some(Kind::Filler));
+        let story = i.story.unwrap();
+        assert_eq!(story.number, 7);
+        assert_eq!(
+            story.target,
+            Target::Url {
+                url: "https://ex.com/show/ep-7".into(),
+                guessed: false
+            }
+        );
+        assert_eq!(at(6).filler.unwrap().kind, Kind::Filler);
+        assert_eq!(at(6).story, None);
+        assert_eq!(at(8).filler.unwrap().kind, Kind::Mixed);
+    }
+
+    #[test]
+    fn filler_in_a_players_list() {
+        let mut items: Vec<Item> = (1..=8)
+            .map(|n| item(n, 0, &n.to_string(), "ep", n == 2))
+            .collect();
+        for n in [3, 4] {
+            items[n - 1].mark = "filler".into();
+        }
+        let frame = Page {
+            items,
+            player: true,
+            ..Default::default()
+        };
+        let top = page("https://ex.com/watch/abc", "Blue Kite Episode 2", vec![]);
+        let i = analyze(&top, &[(1, frame)]).episode;
+        let story = i.story.unwrap();
+        assert_eq!(story.number, 5);
+        assert_eq!(
+            story.target,
+            Target::Click {
+                index: FRAME_STEP + 5
+            }
+        );
     }
 }

@@ -54,7 +54,8 @@ export function isFinished(w: Pick<Watched, 'position' | 'duration'>): boolean {
 export function record(w: Omit<Watched, 'key' | 'updated'>) {
   if (!/^https?:/.test(w.pageUrl) || w.duration < MIN_DURATION || w.position < 5) return
   const key = keyFor(w.pageUrl, w.show)
-  const entry: Watched = { ...w, key, updated: Date.now() }
+  const { show, number, name, pageUrl, position, duration, nextUrl } = w
+  const entry: Watched = { key, show, number, name, pageUrl, position, duration, nextUrl, updated: Date.now() }
   watching.list = [entry, ...watching.list.filter((e) => e.key !== key)].slice(0, MAX)
   save()
   listChanged(true)

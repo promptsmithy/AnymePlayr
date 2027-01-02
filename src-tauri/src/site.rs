@@ -60,6 +60,8 @@ mod imp {
     }
 
     pub fn navigate<R: Runtime>(app: &AppHandle<R>, url: &Url) -> Res<()> {
+        #[cfg(windows)]
+        crate::platform::windows::sleep::wake(app);
         site(app)?.navigate(url.clone()).map_err(|e| e.to_string())
     }
 
@@ -79,6 +81,8 @@ mod imp {
     }
 
     pub fn eval<R: Runtime>(app: &AppHandle<R>, js: &str) -> Res<()> {
+        #[cfg(windows)]
+        crate::platform::windows::sleep::wake(app);
         site(app)?.eval(js).map_err(|e| e.to_string())
     }
 
@@ -87,12 +91,16 @@ mod imp {
         js: &str,
         callback: impl Fn(String) + Send + 'static,
     ) -> Res<()> {
+        #[cfg(windows)]
+        crate::platform::windows::sleep::wake(app);
         site(app)?
             .eval_with_callback(js, callback)
             .map_err(|e| e.to_string())
     }
 
     pub fn reload<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
+        #[cfg(windows)]
+        crate::platform::windows::sleep::wake(app);
         site(app)?.reload().map_err(|e| e.to_string())
     }
 

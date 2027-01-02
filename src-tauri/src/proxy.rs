@@ -41,6 +41,10 @@ pub fn client() -> reqwest::Client {
         .expect("failed to build HTTP client")
 }
 
+/// For the pictures on the seek bar: only this piece, without keeping it or
+/// fetching what comes next.
+const PEEK: &str = "peek";
+
 /// Asks for a subtitle file's own styling (ASS) instead of WebVTT.
 const STYLED: &str = "styled";
 
@@ -138,6 +142,7 @@ pub fn handle<R: Runtime>(
         return responder.respond(r);
     }
     let styled = req.uri().query() == Some(STYLED);
+    let peek = req.uri().query() == Some(PEEK);
     if let Some(path) = req.uri().path().strip_prefix("/local/") {
         // A finished download: from disk, off the main thread.
         let (app, path) = (ctx.app_handle().clone(), path.to_owned());
@@ -168,7 +173,7 @@ pub fn handle<R: Runtime>(
     let range = req.headers().get(header::RANGE).cloned();
     let app = ctx.app_handle().clone();
     tauri::async_runtime::spawn(async move {
-        let resp = match fetch(&app, id, url.clone(), range, styled).await {
+        let resp = match fetch(&app, id, url.clone(), range, styled, peek).await {
             Ok(r) => r,
             Err((status, msg)) => {
                 log::warn!("proxy {status} for {url}: {msg}");
@@ -216,6 +221,7 @@ async fn fetch<R: Runtime>(
     url: Url,
     range: Option<HeaderValue>,
     styled: bool,
+    peek: bool,
 ) -> ProxyResult {
     let registry = app.state::<Registry>();
     let from = registry.authorize(id, &url).ok_or((
@@ -249,11 +255,19 @@ async fn fetch<R: Runtime>(
 
     // Single video files: parallel chunks.
     if registry.is_progressive_file(id, &url) {
+        if peek {
+            return peek_file(&fetcher, &url, &from, range).await;
+        }
         return fetch_chunked(&fetcher, &url, &from, range).await;
+    }
+
+    if peek && let Some(f) = fetcher.cached(&url, None).filter(|_| range.is_none()) {
+        return Ok(passthrough(&f));
     }
 
     // HLS segments we know about: cached, and the next ones prefetched.
     if range.is_none()
+        && !peek
         && let Some(next) = fetcher.segments_after(id, &url, fetcher.settings().segments_ahead)
     {
         if cfg!(debug_assertions) {
@@ -292,7 +306,7 @@ async fn fetch<R: Runtime>(
     }
 
     let text = String::from_utf8_lossy(&f.body);
-    if let Some(segments) = media_segments(&text, &f.final_url) {
+    if !peek && let Some(segments) = media_segments(&text, &f.final_url) {
         fetcher.set_media_playlist(id, &f.final_url, segments);
     }
     let mut added = false;
@@ -319,6 +333,38 @@ const CHUNKS_PER_RESPONSE: u64 = 4;
 const PROBE: u64 = 1024;
 /// How long a response waits for more than its first chunk.
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// A small part of a single file, for a picture of it.
+async fn peek_file(
+    fetcher: &Arc<Fetcher>,
+    url: &Url,
+    from: &Requester,
+    range: Option<HeaderValue>,
+) -> ProxyResult {
+    let (start, end) = range
+        .as_ref()
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_range)
+        .unwrap_or((0, None));
+    let last = start.saturating_add(CHUNKS.size - 1);
+    let last = end.map_or(last, |e| e.min(last));
+    let part = HeaderValue::from_str(&format!("bytes={start}-{last}")).unwrap();
+    let answer = fetcher.request(url, Some(part), from).await;
+    let answer = answer.map_err(bad_gateway)?;
+    // Otherwise it's the whole file, or an error.
+    if answer.status() != StatusCode::PARTIAL_CONTENT {
+        return Err(bad_gateway("no parts of this file".into()));
+    }
+    let mut out = base_response(206).header(header::ACCEPT_RANGES, "bytes");
+    for name in [header::CONTENT_TYPE, header::CONTENT_RANGE] {
+        if let Some(v) = answer.headers().get(&name) {
+            out = out.header(name, v);
+        }
+    }
+    let body = answer.bytes().await;
+    let body = body.map_err(|e| bad_gateway(e.to_string()))?;
+    Ok(out.body(body.to_vec()).unwrap())
+}
 
 /// Serve a byte range of a single file, downloading it as 1 MB chunks in
 /// parallel (like a download manager) and prefetching what comes next.

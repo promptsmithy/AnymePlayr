@@ -31,6 +31,8 @@
     | 'more'
     | 'repeat'
     | 'shuffle'
+    | 'remote'
+    | 'computer'
 </script>
 
 <script lang="ts">
@@ -122,6 +124,13 @@
     <path d="M4.5 11V9.5a3 3 0 0 1 3-3h11M15.5 3.5l3 3-3 3M19.5 13v1.5a3 3 0 0 1-3 3h-11M8.5 20.5l-3-3 3-3" />
   {:else if name === 'shuffle'}
     <path d="M3.5 7h3c1.4 0 2.6.7 3.4 1.8l4.2 6.4A4 4 0 0 0 17.5 17h3M3.5 17h3a4 4 0 0 0 3.4-1.8l.6-.9M13.5 9.700l.6-.9A4 4 0 0 1 17.5 7h3M18 4.5L20.5 7 18 9.5M18 14.5l2.5 2.5-2.5 2.5" />
+  {:else if name === 'computer'}
+    <rect x="3" y="4.5" width="18" height="12" rx="2" />
+    <path d="M8.5 20h7M12 16.500v3.500" />
+  {:else if name === 'remote'}
+    <rect x="7.5" y="3" width="9" height="18" rx="3" />
+    <circle cx="12" cy="8" r="1.9" />
+    <path d="M12 13.500h.01M12 16.800h.01" stroke-width="2.4" />
   {:else if name === 'sun'}
     <circle cx="12" cy="12" r="3.8" />
     <path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4" />
