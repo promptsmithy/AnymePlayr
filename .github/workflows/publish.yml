@@ -28,4 +28,6 @@ jobs:
       - name: Publish the same files
         run: |
           gh release delete "$TAG" --yes
-          gh release create "$TAG" files/* --title "AnymePlayr ${TAG#v}" --notes-file notes.md --target "$GITHUB_SHA" --latest
+          # A tag such as v1.1.0-beta.1 is a pre-release: the app doesn't offer it as an update.
+          case "$TAG" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$TAG" files/* --title "AnymePlayr ${TAG#v}" --notes-file notes.md --target "$GITHUB_SHA" "$kind"
