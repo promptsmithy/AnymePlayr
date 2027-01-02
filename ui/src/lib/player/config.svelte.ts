@@ -2,6 +2,15 @@
 // Stored in localStorage for now; moves to a TOML file with anymeplayr-store
 // (planned). Components read from here, never hard-code.
 
+import type { Upscale } from './backend'
+
+export const UPSCALERS: { id: Upscale; name: string; hint?: string }[] = [
+  { id: 'off', name: 'Off' },
+  { id: 'artcnn', name: 'ArtCNN', hint: 'closest to the original' },
+  { id: 'ultra', name: 'Anime4K-Ultra', hint: 'thin lines' },
+  { id: 'anime4k', name: 'Anime4K', hint: 'strong lines, fastest' },
+]
+
 export type Action =
   | 'playPause'
   | 'seekBack'
@@ -37,6 +46,8 @@ export type PlayerConfig = {
     autoNextSeconds: number
     /** Seconds before the end when the Skip button turns into Next episode. */
     nextButtonAt: number
+    /** Skip the intro without asking, where the site says when it is. */
+    skipIntro: boolean
   }
   subtitles: {
     /** Turn subtitles on by themselves when a video has some. */
@@ -89,12 +100,18 @@ export type PlayerConfig = {
   }
   /** Folder for downloads; null is the standard one. Not used on iOS. */
   downloadFolder: string | null
+  /** Windows: make the picture sharper where the window is larger than the video. */
+  upscale: Upscale
   /** Touch / drag gestures on the video. */
   gestures: {
     /** Drag up/down on the left half for volume, on the right half for brightness. */
     enabled: boolean
     /** Percent: 100 = dragging across 60% of the video's height goes 0 → full. */
     sensitivity: number
+    /** Hold the video to play faster until it's let go. */
+    hold: boolean
+    /** The speed while holding. */
+    holdSpeed: number
   }
 }
 
@@ -169,11 +186,12 @@ export const defaultConfig: PlayerConfig = {
     override: true,
     keepAss: true,
   },
-  episodes: { autoNext: true, autoNextSeconds: 8, nextButtonAt: 120 },
+  episodes: { autoNext: true, autoNextSeconds: 8, nextButtonAt: 120, skipIntro: false },
   // Measured with anymeplayr-bench: more connections didn't help on test CDNs.
   network: { connections: 4, segmentsAhead: 6, mp4AheadMb: 4, cacheMb: isWindows ? 64 : 256, diskMb: 1024 },
   glass: { on: true, look: 'regular', ...glassPresets.regular },
-  gestures: { enabled: true, sensitivity: 100 },
+  gestures: { enabled: true, sensitivity: 100, hold: true, holdSpeed: 2 },
+  upscale: 'off',
   background: { player: true, sites: false },
   sleepMinutes: [15, 30, 45, 60],
   sleepCustom: 20,
@@ -254,6 +272,7 @@ function load(): PlayerConfig {
         rules: typeof saved.adblock?.rules === 'string' ? saved.adblock.rules : '',
       },
       downloadFolder: typeof saved.downloadFolder === 'string' ? saved.downloadFolder : null,
+      upscale: UPSCALERS.some((u) => u.id === saved.upscale) ? saved.upscale : defaultConfig.upscale,
       landscape: saved.landscape ?? defaultConfig.landscape,
       siteHistory: typeof saved.siteHistory === 'boolean' ? saved.siteHistory : defaultConfig.siteHistory,
       theme: ['system', 'light', 'dark'].includes(saved.theme) ? saved.theme : defaultConfig.theme,

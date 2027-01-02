@@ -14,7 +14,15 @@ export type ExternalSubtitle = SubtitleTrack & { src: string }
 
 export type Level = { index: number; height: number; bitrate: number; label: string }
 
+/** The filters that make the picture sharper. */
+export type Upscale = 'off' | 'anime4k' | 'ultra' | 'artcnn'
+
+/** `idle`: on, but the window isn't larger than the video. `slow`: this device
+ *  can't keep up. `failed`: not possible here or with this video. */
+export type Upscaling = 'off' | 'idle' | 'on' | 'slow' | 'failed'
+
 export type PlayerState = {
+  upscaling: Upscaling
   playing: boolean
   waiting: boolean
   time: number
@@ -55,6 +63,7 @@ export const initialState: PlayerState = {
   subtitle: null,
   subtitleFailed: null,
   error: null,
+  upscaling: 'off',
 }
 
 export interface PlayerBackend {
@@ -76,6 +85,8 @@ export interface PlayerBackend {
   setCueOverride(on: boolean): void
   /** Keep playing when the app isn't on screen (iOS pauses it otherwise). */
   setBackground(on: boolean): void
+  /** Make the picture sharper while it's shown larger than it is. */
+  setUpscaling(how: Upscale): void
   /** Picture in picture: the video keeps playing in a small window. */
   canPictureInPicture(): boolean
   togglePictureInPicture(): void

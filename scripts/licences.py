@@ -38,6 +38,17 @@ for path, info in ui.items():
             "authors": [author if isinstance(author, str) else author.get("name", "")],
         }
 
+# Files copied into the interface.
+for name, version, author, repo, folder in [
+    ("Anime4K", "4.0", "bloc97", "bloc97/Anime4K", "anime4k"),
+    ("Anime4K-Ultra", "2026-04", "Th-Underscore", "Th-Underscore/Anime4K-Ultra", "anime4k-ultra"),
+    ("ArtCNN", "C4F16 DS", "João Chrisóstomo", "Artoriuz/ArtCNN", "artcnn"),
+]:
+    used[name, version] = {
+        "name": name, "version": version, "license": "MIT", "repository": f"https://github.com/{repo}",
+        "manifest_path": str(root / "ui/src/lib/player/upscale" / folder / "LICENSE"), "authors": [author],
+    }
+
 texts = collections.defaultdict(list)
 missing = []
 for (name, version), p in sorted(used.items()):

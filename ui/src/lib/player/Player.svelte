@@ -3,7 +3,7 @@
   import { initialState, type PlayerBackend, type PlayerState, type StreamSource } from './backend'
   import { WebBackend } from './webBackend'
   import Icon from './Icon.svelte'
-  import { actionFor, config, isIOS, isWindows, subtitleCss, type Action } from './config.svelte'
+  import { actionFor, config, isIOS, isWindows, subtitleCss, UPSCALERS, type Action } from './config.svelte'
   import { fullscreen, setFullscreen } from './fullscreen.svelte'
 
   /** Phones and tablets: tap shows controls, double tap seeks. */
@@ -71,7 +71,7 @@
   let s = $state<PlayerState>({ ...initialState })
   let controlsVisible = $state(true)
   /** The settings sheet (⚙) and its pages. */
-  let menu = $state<'none' | 'settings' | 'speed' | 'quality' | 'sources' | 'options' | 'subtitles' | 'sleep' | 'download'>('none')
+  let menu = $state<'none' | 'settings' | 'speed' | 'quality' | 'sources' | 'options' | 'subtitles' | 'sleep' | 'upscaling' | 'download'>('none')
   let seekPreview = $state<number | null>(null)
   let hideTimer: ReturnType<typeof setTimeout> | undefined
   let unsubscribe: (() => void) | undefined
@@ -163,6 +163,16 @@
   $effect(() => backend?.setCueOverride(config.subtitles.override))
   $effect(() => backend?.setStyledSubtitles(config.subtitles.keepAss))
   $effect(() => backend?.setBackground(config.background.player))
+  $effect(() => {
+    if (isWindows) backend?.setUpscaling(config.upscale)
+  })
+  const upscaler = $derived(UPSCALERS.find((u) => u.id === config.upscale)?.name)
+  const upscalingLabel = $derived(
+    { off: 'Off', idle: 'Not needed now', on: upscaler, slow: 'Too slow on this PC', failed: 'Not possible here' }[s.upscaling],
+  )
+  $effect(() => {
+    if (s.upscaling === 'slow') show('Upscaling is too slow on this PC')
+  })
 
   // Lock screen, Control Center and media keys.
   $effect(() => {
@@ -384,19 +394,42 @@
   onDestroy(() => clearTimeout(hudTimer))
   let gesture: { x: number; y: number; h: number; side: 'left' | 'right'; start: number; active: boolean } | null = null
   let swallowClick = false
+  // Hold: faster until it's let go.
+  const HOLD_MS = 500
+  let holdTimer: ReturnType<typeof setTimeout> | undefined
+  /** The speed to go back to, while holding. */
+  let heldFrom = $state<number | null>(null)
+  function holdStart(id: number) {
+    if (!gesture || gesture.active || !s.playing || s.rate >= config.gestures.holdSpeed) return
+    video.setPointerCapture(id)
+    heldFrom = s.rate
+    backend?.setRate(config.gestures.holdSpeed)
+  }
+  function holdEnd() {
+    clearTimeout(holdTimer)
+    if (heldFrom === null) return false
+    backend?.setRate(heldFrom)
+    heldFrom = null
+    return true
+  }
+  onDestroy(() => clearTimeout(holdTimer))
   function gDown(e: PointerEvent) {
     swallowClick = false
+    holdEnd()
     lastPointer = e.pointerType
     if (e.button !== 0) return
     const r = video.getBoundingClientRect()
     const side = e.clientX - r.left < r.width / 2 ? 'left' : 'right'
     const volumeNow = volumeShown
     gesture = { x: e.clientX, y: e.clientY, h: r.height, side, start: side === 'left' ? volumeNow : brightness, active: false }
+    if (config.gestures.hold) holdTimer = setTimeout(() => holdStart(e.pointerId), HOLD_MS)
   }
   function gMove(e: PointerEvent) {
     const g = gesture
     if (!g) return
+    if (heldFrom !== null) return
     const dy = g.y - e.clientY
+    if (Math.hypot(dy, e.clientX - g.x) >= 12) clearTimeout(holdTimer)
     if (!g.active) {
       if (!config.gestures.enabled) return
       if (Math.abs(dy) < 12 || Math.abs(dy) < Math.abs(e.clientX - g.x) * 1.5) return
@@ -419,7 +452,8 @@
   function gUp(e: PointerEvent) {
     const g = gesture
     gesture = null
-    if (g?.active) {
+    if (holdEnd()) swallowClick = true
+    else if (g?.active) {
       swallowClick = true
       hideHud()
     } else if (g && e.pointerType === 'touch' && e.type === 'pointerup') tap(e)
@@ -502,6 +536,17 @@
     const now = skips.find((p) => s.time >= p.start && s.time < p.end - 1)
     return now && (now.kind === 'intro' || !hasNext || now.end < s.duration - 10) ? now : null
   })
+  // Once per intro: whoever goes back into it wants to see it.
+  let skipped = ''
+  $effect(() => {
+    void s.time // again after dragging the seek bar
+    if (!config.episodes.skipIntro || part?.kind !== 'intro' || !s.playing || dragging) return
+    const key = `${source.src} ${part.start}`
+    if (skipped === key) return
+    skipped = key
+    skipPart(part)
+    show('Intro skipped')
+  })
   const inOutro = $derived(skips.some((p) => p.kind === 'outro' && s.time >= p.start && p.end <= s.duration + 5))
   function skipPart(p: Skip) {
     backend?.seek(Math.min(p.end, s.duration))
@@ -528,6 +573,7 @@
     options: 'Server',
     sources: 'Sources on this page',
     sleep: 'Sleep timer',
+    upscaling: 'Upscaling',
     download: 'Download',
   }
   const downloadLabel = $derived(
@@ -571,6 +617,7 @@
 <div
   class={['player', { idle: !controlsVisible, touch: isTouch }]}
   style:--sub-raise="{config.subtitles.raise}vh"
+  style:--video-filter={brightness !== 1 ? `brightness(${brightness})` : null}
   onpointermove={(e) => e.pointerType !== 'touch' && bump()}
   onpointerdown={(e) => (e.pointerType !== 'touch' || e.target !== video) && bump()}
 >
@@ -578,11 +625,11 @@
   <video
     bind:this={video}
     playsinline
-    style:filter={brightness !== 1 ? `brightness(${brightness})` : null}
     onpointerdown={gDown}
     onpointermove={gMove}
     onpointerup={gUp}
     onpointercancel={gUp}
+    onlostpointercapture={gUp}
     onclick={() => {
       // Touch taps are handled in `tap` (show controls, double-tap seek).
       if (lastPointer === 'touch') return
@@ -595,6 +642,7 @@
 
   {#if s.waiting && !s.error}<div class="spinner" aria-label="Loading"></div>{/if}
   {#if flash}<div class="flash glass dark">{flash}</div>{/if}
+  {#if heldFrom !== null}<div class="held glass dark">{config.gestures.holdSpeed}×</div>{/if}
   {#if ripple}
     <div class={['ripple', 'glass', 'dark', ripple.side]}>
       <Icon name={ripple.side === 'left' ? 'back' : 'forward'} size={22} />
@@ -768,6 +816,9 @@
         <button class="item" onclick={() => (menu = 'subtitles')}
           ><span>Subtitles</span><span class="val">{s.subtitles.length ? subtitleLabel : 'None'} ›</span></button
         >
+        {#if isWindows}
+          <button class="item" onclick={() => (menu = 'upscaling')}><span>Upscaling</span><span class="val">{upscalingLabel} ›</span></button>
+        {/if}
         <button class="item" onclick={() => (menu = 'sleep')}><span>Sleep timer</span><span class="val">{sleepLabel()} ›</span></button>
         <button class="item" onclick={() => (menu = 'options')}><span>Server</span><span class="val">{options.length ? optionLabel : 'None'} ›</span></button>
         {#if streams.length > 1}
@@ -786,6 +837,12 @@
         {:else if menu === 'speed'}
           {#each config.speeds as r (r)}
             <button class={['item', { on: r === s.rate }]} onclick={() => choose(() => backend?.setRate(r))}>{r === 1 ? 'Normal' : `${r}×`}</button>
+          {/each}
+        {:else if menu === 'upscaling'}
+          {#each UPSCALERS as u (u.id)}
+            <button class={['item', { on: config.upscale === u.id }]} onclick={() => choose(() => (config.upscale = u.id))}
+              ><span>{u.name}</span>{#if u.hint}<span class="val">{u.hint}</span>{/if}</button
+            >
           {/each}
         {:else if menu === 'sleep'}
           <button class={['item', { on: !sleep.until && !sleep.episode }]} onclick={() => choose(() => setSleep(null))}>Off</button>
@@ -842,7 +899,7 @@
     overflow: hidden;
   }
   .player.idle { cursor: none; }
-  video { width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
+  video { width: 100%; height: 100%; object-fit: contain; display: block; filter: var(--video-filter, none); touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 
   .top, .bottom {
     position: absolute;
@@ -850,7 +907,7 @@
     right: 0;
     transition: opacity 0.25s;
   }
-  .top, .bottom, .center-play, .flash, .ripple, .hud, .hud-value, .error, .next-card, .backdrop, .sheet, .spinner { z-index: 1; }
+  .top, .bottom, .center-play, .flash, .held, .ripple, .hud, .hud-value, .error, .next-card, .backdrop, .sheet, .spinner { z-index: 1; }
   .idle .top, .idle .bottom, .idle .center-play { opacity: 0; pointer-events: none; }
   .center-play {
     position: absolute;
@@ -868,6 +925,17 @@
     transition: opacity 0.25s;
   }
   .center-play:hover { background: none; }
+  .held {
+    position: absolute;
+    left: 50%;
+    top: max(18px, var(--safe-top));
+    transform: translateX(-50%);
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    pointer-events: none;
+  }
   .ripple {
     position: absolute;
     top: 50%;

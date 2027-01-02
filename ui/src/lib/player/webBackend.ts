@@ -9,9 +9,11 @@ import {
   type PlayerState,
   type StreamSource,
   type SubtitleTrack,
+  type Upscale,
 } from './backend'
 import { screen } from '../bridge'
 import { isIOS, isWindows } from './config.svelte'
+import type { Upscaler } from './upscale'
 
 export class WebBackend implements PlayerBackend {
   private hls: Hls | null = null
@@ -41,7 +43,14 @@ export class WebBackend implements PlayerBackend {
   /** Paused while the app wasn't on screen, and not played since. */
   private resting = false
 
+  private upscaler: Upscaler | null = null
+  private upscale: Upscale = 'off'
+  /** Counts the switches, so a slow start can't undo a newer one. */
+  private upscaleTurn = 0
+
   constructor(private video: HTMLVideoElement) {
+    // Upscaling reads the picture, which needs this (AnymePlayr's proxy allows it).
+    if (isWindows) video.crossOrigin = 'anonymous'
     const on = (ev: string, fn: () => void) => {
       video.addEventListener(ev, fn)
       this.off.push(() => video.removeEventListener(ev, fn))
@@ -126,7 +135,9 @@ export class WebBackend implements PlayerBackend {
   async load(source: StreamSource, startAt = 0) {
     this.teardownHls()
     this.clearSubtitles()
-    this.set({ ...initialState, volume: this.video.volume, muted: this.video.muted })
+    this.set({ ...initialState, volume: this.video.volume, muted: this.video.muted, upscaling: this.state.upscaling })
+    // A new video: try again what didn't work with the last one.
+    if (this.upscale !== 'off' && !this.upscaler) this.setUpscaling(this.upscale)
     const video = this.video
 
     if (source.kind === 'dash') {
@@ -408,6 +419,29 @@ export class WebBackend implements PlayerBackend {
     }
   }
 
+  setUpscaling(how: Upscale) {
+    this.upscale = how
+    const turn = ++this.upscaleTurn
+    this.upscaler?.destroy()
+    this.upscaler = null
+    this.set({ upscaling: how === 'off' ? 'off' : 'idle' })
+    if (how === 'off') return
+    import('./upscale')
+      .then(async ({ Upscaler }) => {
+        const upscaler = await Upscaler.create(this.video, how, (upscaling) => {
+          if (turn !== this.upscaleTurn) return
+          if (upscaling === 'slow' || upscaling === 'failed') this.upscaler = null
+          this.set({ upscaling })
+        })
+        if (turn !== this.upscaleTurn) upscaler.destroy()
+        else if (!upscaler.ended) this.upscaler = upscaler
+      })
+      .catch((e) => {
+        console.warn('upscaling is not possible', e)
+        if (turn === this.upscaleTurn) this.set({ upscaling: 'failed' })
+      })
+  }
+
   canPictureInPicture() {
     const v = this.video as HTMLVideoElement & { webkitSupportsPresentationMode?: (m: string) => boolean }
     return document.pictureInPictureEnabled || !!v.webkitSupportsPresentationMode?.('picture-in-picture')
@@ -453,6 +487,9 @@ export class WebBackend implements PlayerBackend {
   }
 
   destroy() {
+    this.upscaleTurn++
+    this.upscaler?.destroy()
+    this.upscaler = null
     this.teardownHls()
     this.clearSubtitles()
     this.off.forEach((f) => f())

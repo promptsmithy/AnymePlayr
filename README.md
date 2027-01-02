@@ -86,10 +86,15 @@ If there is no button yet, start the video on the site first. Many sites only lo
 | ↑ and ↓, M | Volume and mute |
 | F, Esc | Full screen, and back |
 | Shift+N, Shift+P | Next and previous episode |
-| S | Skip the intro |
+| S | Skip the intro (or automatically: *Settings → Episodes*) |
 | C | Subtitles |
 
 On the iPhone, swipe up or down on the left for volume and on the right for brightness, and double-tap a side to jump.
+Hold the video to play it at 2× until you let go. You can turn this off in the settings.
+
+On Windows, *Settings → Upscale the video* makes lines sharper when the window is larger than the video.
+Choose between [ArtCNN](https://github.com/Artoriuz/ArtCNN), [Anime4K-Ultra](https://github.com/Th-Underscore/Anime4K-Ultra)
+and [Anime4K](https://github.com/bloc97/Anime4K). It uses your graphics card and more memory, and is off until you choose one.
 
 ## Sync your devices
 

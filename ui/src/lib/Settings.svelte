@@ -1,6 +1,6 @@
 <script lang="ts">
   import { downloads, settings, type AdblockStatus, type DownloadFolder } from './bridge'
-  import { config, defaultConfig, isIOS, isWindows, subtitleCss, type GlassConfig } from './player/config.svelte'
+  import { config, defaultConfig, isIOS, isWindows, subtitleCss, UPSCALERS, type GlassConfig } from './player/config.svelte'
   import Icon from './player/Icon.svelte'
   import SubtitleExample from './SubtitleExample.svelte'
   import { clearSites, sites } from './browse/sites.svelte'
@@ -337,6 +337,13 @@
         <output>{config.gestures.sensitivity}%</output>
       </span>
     </label>
+    <label class="row">
+      <span>
+        <b>Hold for {config.gestures.holdSpeed}×</b>
+        <small>Hold {isIOS ? 'a finger' : 'the mouse button'} on the video to play it faster. Let go for the normal speed.</small>
+      </span>
+      <input type="checkbox" bind:checked={config.gestures.hold} />
+    </label>
 </div>
   </section>
 
@@ -374,6 +381,13 @@
   <section>
     <h2>Episodes</h2>
 <div class="group">
+    <label class="row">
+      <span>
+        <b>Skip the intro automatically</b>
+        <small>Only where the site says when the intro is. Otherwise use the Skip button.</small>
+      </span>
+      <input type="checkbox" bind:checked={config.episodes.skipIntro} />
+    </label>
     <label class="row">
       <span>
         <b>Play the next episode automatically</b>
@@ -483,6 +497,17 @@
         <option value="any">Any video</option>
       </select>
     </label>
+    {#if isWindows}
+      <label class="row">
+        <span>
+          <b>Upscale the video</b>
+          <small>Sharper lines when the window is larger than the video, made for anime. Uses the graphics card and more memory. Also under ⚙ in the player.</small>
+        </span>
+        <select bind:value={config.upscale}>
+          {#each UPSCALERS as u (u.id)}<option value={u.id}>{u.name}{u.hint ? `: ${u.hint}` : ''}</option>{/each}
+        </select>
+      </label>
+    {/if}
     <label class="row" hidden={isIOS}>
       <span><b>Seek step</b> <small>Arrow keys</small></span>
       <span class="value"><input type="number" min="1" max="120" bind:value={config.seek.small} /> s</span>
