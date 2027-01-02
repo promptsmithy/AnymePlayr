@@ -278,7 +278,13 @@ await check('full screen', async () => {
   }, 10)
   await sleep(1000)
   picture('4-fullscreen')
-  await key()
+  // Out again with the button.
+  await run(SHELL, `document.querySelector('[aria-label="Exit full screen"]').click()`)
+  await until('the window again', () => run(SHELL, `!!document.querySelector('[aria-label="Full screen"]')`), 10)
+  await until('a smaller window', async () => {
+    const [w, h, sw, sh] = (await size()).split(',')
+    return w !== sw || h !== sh
+  }, 10)
   return full
 })
 await check('back to the site', async () => {

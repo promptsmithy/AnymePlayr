@@ -120,8 +120,9 @@
   ]
   const looks = [['clear', 'Clear'], ['regular', 'Regular'], ['frosted', 'Frosted'], ['custom', 'Custom']] as const
 
-  // While a subtitle slider moves, show the subtitle over the settings, as the
-  // player would.
+  // iPhone / iPad: while a subtitle slider moves, show the subtitle over the
+  // settings, as the player would. On a computer the box above the sliders
+  // shows it, without covering the window.
   let sliding = $state(false)
   const subtitleNote = $derived(
     [
@@ -139,7 +140,7 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && (filtersOpen ? openFilters(false) : onClose())} onpointerup={stopSliding} ontouchend={stopSliding} ontouchcancel={stopSliding} onblur={stopSliding} />
 
-{#if sliding}<SubtitleExample />{/if}
+{#if sliding && isIOS}<SubtitleExample />{/if}
 
 <main bind:this={scroller}>
 {#if filtersOpen}
@@ -411,8 +412,10 @@
       <input type="checkbox" bind:checked={config.subtitles.auto} />
     </label>
     <!-- A sample line, drawn with the same style as the player. -->
-    <div class="sub-preview" aria-hidden="true">
-      <span style="{subtitleCss(config.subtitles)}font-size:{(config.subtitles.size / 100) * 17}px">I'm going to be the Pirate King!</span>
+    <div class={['sub-preview', { tall: !isIOS }]} aria-hidden="true">
+      <span
+        style="{subtitleCss(config.subtitles)}font-size:{(config.subtitles.size / 100) * 17}px"
+        style:bottom={isIOS ? null : `${config.subtitles.raise}cqh`}>I'm going to be the Pirate King!</span>
     </div>
     <label class="row">
       <span><b>Style</b></span>
@@ -628,7 +631,8 @@
     line-height: 1.3;
     text-align: center;
   }
-  .sub-preview span { padding: 1px 6px; border-radius: 2px; }
+  .sub-preview span { position: relative; padding: 1px 6px; border-radius: 2px; }
+  .sub-preview.tall { height: 180px; container-type: size; }
   output { min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); }
   input[type='range'] { accent-color: var(--control); }
   input[type='number'] { width: 64px; text-align: right; }

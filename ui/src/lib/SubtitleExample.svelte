@@ -1,10 +1,10 @@
 <script lang="ts">
-  // A subtitle at the size and place the player would give it, over whatever
-  // is on screen. Held upright, a phone shows it sideways.
-  import { config, isIOS, subtitleCss } from './player/config.svelte'
+  // iPhone / iPad: a subtitle at the size and place the player would give it,
+  // over whatever is on screen. Held upright, it's shown sideways.
+  import { config, subtitleCss } from './player/config.svelte'
 </script>
 
-<div class={['example', { touch: isIOS }]} aria-hidden="true">
+<div class="example" aria-hidden="true">
   <p style:bottom="{config.subtitles.raise}cqh"><span style={subtitleCss(config.subtitles)}>I'm going to be the Pirate King!</span></p>
 </div>
 
@@ -26,7 +26,7 @@
     animation: appear 0.15s ease-out;
   }
   @media (orientation: portrait) {
-    .example.touch {
+    .example {
       width: 100vh;
       height: 100vw;
       transform: translate(-50%, -50%) rotate(90deg);

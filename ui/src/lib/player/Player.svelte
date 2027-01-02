@@ -229,6 +229,7 @@
   })
 
   function show(msg: string) {
+    hud = null // same place
     flash = msg
     clearTimeout(flashTimer)
     flashTimer = setTimeout(() => (flash = ''), 700)
@@ -268,6 +269,7 @@
     [...s.levels].reverse().filter((l, i, all) => all.findIndex((o) => o.height === l.height) === i),
   )
 
+  const fullscreenLabel = $derived(fullscreen.on ? 'Exit full screen' : 'Full screen')
   const toggleFullscreen = () => setFullscreen(!fullscreen.on)
 
   const run: Record<Action, () => void> = {
@@ -343,10 +345,17 @@
   function vDown(e: PointerEvent) {
     vdrag = true
     vbar?.setPointerCapture(e.pointerId)
-    backend?.setVolume(volumeAt(e.clientX))
+    vMove(e)
   }
   function vMove(e: PointerEvent) {
-    if (vdrag) backend?.setVolume(volumeAt(e.clientX))
+    if (!vdrag) return
+    const v = volumeAt(e.clientX)
+    backend?.setVolume(v)
+    showHud({ kind: 'volume', value: v, side: false })
+  }
+  function vUp() {
+    vdrag = false
+    hideHud()
   }
   function vWheel(e: WheelEvent) {
     e.preventDefault()
@@ -358,8 +367,21 @@
   const BRIGHTNESS_KEY = 'anymeplayr.brightness'
   let brightness = $state(Math.min(1.5, Math.max(0.2, Number(sessionStorage.getItem(BRIGHTNESS_KEY)) || 1)))
   $effect(() => sessionStorage.setItem(BRIGHTNESS_KEY, String(brightness)))
-  let hud = $state<{ kind: 'volume' | 'brightness'; value: number } | null>(null)
+  /** What is being dragged. `side`: with the slider at the side, for a drag on the video. */
+  type Hud = { kind: 'volume' | 'brightness'; value: number; side: boolean }
+  let hud = $state<Hud | null>(null)
   let hudTimer: ReturnType<typeof setTimeout> | undefined
+  const hudIcon = $derived(hud?.kind === 'brightness' ? 'sun' : !hud?.value ? 'muted' : hud.value < 0.5 ? 'volume1' : 'volume2')
+  function showHud(h: Hud) {
+    clearTimeout(hudTimer)
+    flash = '' // same place
+    hud = h
+  }
+  function hideHud() {
+    clearTimeout(hudTimer)
+    hudTimer = setTimeout(() => (hud = null), 700)
+  }
+  onDestroy(() => clearTimeout(hudTimer))
   let gesture: { x: number; y: number; h: number; side: 'left' | 'right'; start: number; active: boolean } | null = null
   let swallowClick = false
   function gDown(e: PointerEvent) {
@@ -385,22 +407,21 @@
     if (g.side === 'left') {
       const v = Math.round(Math.min(1, Math.max(0, g.start + delta)) * 100) / 100
       backend?.setVolume(v)
-      hud = { kind: 'volume', value: v }
+      showHud({ kind: 'volume', value: v, side: true })
     } else {
       let b = Math.min(1.5, Math.max(0.2, g.start + delta * 1.3))
       // A small catch at the normal brightness, so it's easy to go back to it.
       if (Math.abs(b - 1) < 0.04) b = 1
       brightness = Math.round(b * 100) / 100
-      hud = { kind: 'brightness', value: (brightness - 0.2) / 1.3 }
+      showHud({ kind: 'brightness', value: (brightness - 0.2) / 1.3, side: true })
     }
-    clearTimeout(hudTimer)
   }
   function gUp(e: PointerEvent) {
     const g = gesture
     gesture = null
     if (g?.active) {
       swallowClick = true
-      hudTimer = setTimeout(() => (hud = null), 700)
+      hideHud()
     } else if (g && e.pointerType === 'touch' && e.type === 'pointerup') tap(e)
   }
 
@@ -580,24 +601,29 @@
       <span>{ripple.side === 'left' ? '−' : '+'}{ripple.seconds}s</span>
     </div>
   {/if}
-  {#if (isTouch || !s.playing) && (!s.waiting || s.error)}
+  {#if (isTouch || !s.playing) && (!s.waiting || s.error) && !hud}
     <!-- One big play/pause in the middle; seeking lives in the bottom bar. -->
     <button class="center-play" onclick={run.playPause} title="Play/Pause" aria-label={s.playing ? 'Pause' : 'Play'}
       ><Icon name={s.playing ? 'pause' : 'play'} size={46} /></button
     >
   {/if}
   {#if hud}
-    <div class={['hud', 'glass', 'dark', hud.kind === 'volume' ? 'left' : 'right']}>
-      <Icon name={hud.kind === 'brightness' ? 'sun' : hud.value === 0 ? 'muted' : hud.value < 0.5 ? 'volume1' : 'volume2'} size={18} />
-      <div class="hud-track">
-        <div class="hud-fill" style:height="{Math.round(hud.value * 100)}%"></div>
-        {#if hud.kind === 'brightness'}
-          <!-- Normal brightness (100%): the video as it is. -->
-          <div class={['hud-mark', { at: brightness === 1 }]} style:bottom="{(0.8 / 1.3) * 100}%" title="Normal"></div>
-        {/if}
-      </div>
-      <span>{Math.round((hud.kind === 'brightness' ? brightness : hud.value) * 100)}</span>
+    <div class="hud-value">
+      <Icon name={hudIcon} size={40} />
+      <span>{Math.round((hud.kind === 'brightness' ? brightness : hud.value) * 100)}%</span>
     </div>
+    {#if hud.side}
+      <div class={['hud', 'glass', 'dark', hud.kind === 'volume' ? 'left' : 'right']}>
+        <Icon name={hudIcon} size={18} />
+        <div class="hud-track">
+          <div class="hud-fill" style:height="{Math.round(hud.value * 100)}%"></div>
+          {#if hud.kind === 'brightness'}
+            <!-- Normal brightness (100%): the video as it is. -->
+            <div class={['hud-mark', { at: brightness === 1 }]} style:bottom="{(0.8 / 1.3) * 100}%" title="Normal"></div>
+          {/if}
+        </div>
+      </div>
+    {/if}
   {/if}
   {#if s.error}
     <div class="error">
@@ -689,7 +715,8 @@
           bind:this={vbar}
           onpointerdown={vDown}
           onpointermove={vMove}
-          onpointerup={() => (vdrag = false)}
+          onpointerup={vUp}
+          onpointercancel={vUp}
           role="slider"
           aria-label="Volume"
           aria-valuemin={0}
@@ -716,6 +743,12 @@
         <button class="icon" onclick={() => (menu = menu === 'none' ? 'settings' : 'none')} title="Settings" aria-label="Settings"><Icon name="gear" size={22} /></button>
         {#if canPip}
           <button class="icon" onclick={() => backend?.togglePictureInPicture()} title="Picture in picture" aria-label="Picture in picture"><Icon name="pip" size={21} /></button>
+        {/if}
+        {#if isWindows}
+          <!-- On a Mac the window has its own button, and a phone is always full screen. -->
+          <button class="icon" onclick={toggleFullscreen} title="{fullscreenLabel} (F)" aria-label={fullscreenLabel}
+            ><Icon name={fullscreen.on ? 'exitFullscreen' : 'fullscreen'} size={21} /></button
+          >
         {/if}
       </div>
     </div>
@@ -801,7 +834,6 @@
     --p-accent: #fff;
     --p-fg: #fff;
     --p-bg: rgba(0, 0, 0, 0.72);
-    --p-dim: rgba(0, 0, 0, 0.28);
     position: fixed;
     inset: 0;
     z-index: 10;
@@ -818,17 +850,7 @@
     right: 0;
     transition: opacity 0.25s;
   }
-  /* The whole video dims a little while the controls show. */
-  .player::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: var(--p-dim);
-    pointer-events: none;
-    transition: opacity 0.25s;
-  }
-  .player.idle::after { opacity: 0; }
-  .top, .bottom, .center-play, .flash, .ripple, .hud, .error, .next-card, .backdrop, .sheet, .spinner { z-index: 1; }
+  .top, .bottom, .center-play, .flash, .ripple, .hud, .hud-value, .error, .next-card, .backdrop, .sheet, .spinner { z-index: 1; }
   .idle .top, .idle .bottom, .idle .center-play { opacity: 0; pointer-events: none; }
   .center-play {
     position: absolute;
@@ -993,6 +1015,23 @@
     box-shadow: 0 0 8px rgba(255, 255, 255, 0.35);
   }
 
+  /* The value while dragging: large, but the video stays visible through it. */
+  .hud-value {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 52px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.5;
+    filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.7));
+    pointer-events: none;
+  }
   /* Gesture readout: a vertical glass capsule on the side being dragged. */
   .hud {
     position: absolute;
@@ -1004,8 +1043,6 @@
     gap: 10px;
     padding: 14px 10px;
     border-radius: 999px;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
     pointer-events: none;
   }
   .hud.left { left: 28px; }
